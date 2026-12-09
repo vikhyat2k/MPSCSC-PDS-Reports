@@ -27,7 +27,7 @@ syc<!--
 | Open Low Issues | 0 |
 | Completed Milestones | 29 |
 | Pending Milestones | 0 |
-| Last Code Change | 09 Dec 2026 — Config/Auth Change: Removed portal login password prompt across localhost and Render by auto-attaching default admin session (`REQUIRE_LOGIN=true` opt-in available) |
+| Last Code Change | 09 Dec 2026 — Feature: Full Interactive DM → RM SOP (20932) Workflow, 7-Table SQLite Persistence, Official A4 Print/PDF Studio & Duplicate DOM/Sidebar Fix (`public/sop20932.js`, `public/supervision.html`, `public/supervision.css`, `public/supervision_logic.js`, `server/database/db.js`, `server.js`) |
 | Server Status | Production-ready (run START_PORTAL.bat or CREATE_DESKTOP_SHORTCUTS.bat) |
 | CAPTCHA Solver | Active (Jimp + Tesseract, ~60% accuracy) |
 | Supervision Module | Active (`/supervision`, `supervision.html` · Orders 3/1, 3/2, SOP 20932, Common Rice KMS 2025-26 & Official Gmail Tasks) |
@@ -629,7 +629,7 @@ Tracks implementation status of all major features.
 | SCM Portal Offline & Connection Refused Handling | COMPLETE | YES | Detected portal server connection refusal (ERR_CONNECTION_REFUSED / ECONNREFUSED) without failing over to insecure HTTP blocked by Chromium (ERR_BLOCKED_BY_CLIENT); cleanly surfaces portal maintenance banner in UI (ISSUE-071) |
 | Sector 9 Lifting & Scraper roType Reconciliation | COMPLETE | YES | Fully reconciled Sector 9 (Chicholi) lifting to 100.0% (2,704.39 / 2,704.39 Qt, remaining 0) across scraper_v2.js, dataProcessor.js, and DB reports (#657 and #658); hardened PDF error handling (ISSUE-078) |
 | Agent Workflow Rules (All Projects) | COMPLETE | YES | Enforced mandatory process rules: brainstorming before new features/changes, systematic-debugging before bug fixes, and verification-before-completion before claiming completion (.agents/AGENTS.md, ~/.gemini/config/AGENTS.md, ~/.gemini/config/GEMINI.md, ~/.agents/AGENTS.md) |
-| PDS Lifting & Distribution Supervision SOP (Order 20932 / 07.12.2026) | COMPLETE | YES | Added dedicated 9-point monthly SOP tracker (`view-pds-sop`) for both DM & RM levels, SQLite persistence (`supervision_pds_sop`), `/api/supervision/pds-sop` endpoints, Dashboard banner link, printable A4 report, and seeded official order `SOP-20932-2026-12-07` in `supervision_tasks` |
+| PDS Lifting & Distribution Supervision SOP (Order 20932 / 07.12.2026) — Full DM → RM Workflow | COMPLETE | YES | Upgraded `view-pds-sop` into full interactive DM (Betul 10 issue centers) → RM (Narmadapuram division) workflow (`public/sop20932.js`) with 7 inner tabs, 7 normalized SQLite tables (`sop20932_*`), `/api/supervision/sop20932/*` REST API + `localStorage` fallback, live RM Approve/Return/Special Action sync, and 6 white-paper A4 portrait printable reports (`#official-print-root`) |
 
 ---
 
@@ -829,7 +829,7 @@ Tracks what has been tested and confirmed working.
 | Chicholi Lifting Disparity Fix & Welfare PDF Generation Resilience | End-to-End Analytics, Data Processor & PDF Verification | VERIFIED | 24 Nov 2026 | tests/test-chicholi-lifting-and-welfare-pdf.js verifies Chicholi Block 100.0% lifting (Alloc: 2,704.4 Qt == Disp: 2,704.4 Qt, remaining: 0) with shop 3104017 roType: 'Regular' scoping & defensive dispatch clamping, plus October 2026 Welfare reports (#632 and #649) generating full 195KB+ PDFs with 22 sectors and leading /api/generate-pdf path |
 | Sector 9 Lifting Reconciled on Scraper, Data Processor & Report #658 | End-to-End Scraper, Data Processor, Live DB & HTTP Verification | VERIFIED | 24 Nov 2026 | Verified SCM scraper roType filtering on lifting adjustments, dataProcessor sector allocation & dispatch strict derivation from shop dispatches, Report #658 DB reconciliation (Alloc: 2,704.39 Qt, Disp: 2,704.39 Qt, Lift %: 100.0%, Remaining: 0), Excel & PDF regenerations, and client/server PDF error reporting without generic "Unknown error" (ISSUE-078) |
 | Global & Workspace Agent Workflow Rules Enforced | Process & Rules Configuration Verification | VERIFIED | 25 Nov 2026 | Verified rule files written to global config paths (~/.gemini/config/AGENTS.md, ~/.gemini/config/GEMINI.md, ~/.agents/AGENTS.md) and workspace project (.agents/AGENTS.md), strictly enforcing brainstorming, systematic-debugging, and verification-before-completion across all projects |
-| PDS Lifting & Distribution Supervision SOP (Order 20932 / 07.12.2026) | Automated DB, API & UI Verification | VERIFIED | 08 Dec 2026 | `tests/test-pds-sop-20932.js` & `node -c` syntax checks verified `supervision_pds_sop` schema, `SOP-20932-2026-12-07` task seeding, dual DM/RM persistence, `/api/supervision/pds-sop` GET/POST routes, and all 9 SOP points + A4 print view in `supervision.html` / `supervision_logic.js` |
+| PDS Lifting & Distribution Supervision SOP (Order 20932 / 07.12.2026) — Full DM → RM Workflow | Automated DB, API, UI & Live HTTP Verification | VERIFIED | 09 Dec 2026 | `node -c` syntax checks, `tests/test-pds-sop-20932.js` (7 `sop20932_*` tables, 10 Betul issue centers, RM decision sync, 4 API routes, 7 tabs, 6 A4 print reports, strict letterhead & `DD/MM/YYYY`), and live HTTP `GET`/`POST /api/supervision/sop20932/state` (`200 OK`) all verified passing |
 
 ---
 
@@ -918,6 +918,18 @@ Tracks what has been tested and confirmed working.
 ---
 
 ## 20. CHANGE LOG (DATEWISE)
+
+### 2026-12-09 | Feature: Full Interactive DM → RM SOP (20932) Workflow & Official A4 Print Studio
+
+Files: `server/database/db.js`, `server.js`, `public/supervision.html`, `public/supervision.css`, `public/sop20932.js`, `public/supervision_logic.js`, `tests/test-pds-sop-20932.js`, `PROJECT_DOCS.md`
+Type: Feature / Workflow Upgrade & UI Bug Fix
+
+- WHAT WAS CHANGED:
+  - **UI & Duplicate DOM Fix**: Replaced the basic `#view-pds-sop` container in `public/supervision.html` with `#sop20932Root`, removed the obsolete `PDS_SOP_20932_POINTS` / `renderPdsSopView` / `printPdsSopReport` block from `public/supervision_logic.js`, and isolated all SOP 20932 rendering/events in `public/sop20932.js` (`window.Sop20932Module`) with a single-init guard and clean `root.innerHTML` replacement so sidebar items and Point 09 never duplicate.
+  - **Role Switcher & 7-Tab DM → RM Workflow**: Integrated with `setSupervisionMode('dm' | 'rm')` (DM defaults to **बैतूल** with all 10 issue centers; RM covers **नर्मदापुरम संभाग**). Implemented all 7 inner tabs (`approval_inbox`, `overview`, `stock_demand`, `movement_fifo`, `csms_quality`, `review_action`, `print_center`) and live RM Approve/Return/Special Action syncing back to DM records.
+  - **Backend Persistence**: Added 7 normalized SQLite tables (`sop20932_state`, `sop20932_stock_centers`, `sop20932_movement_orders`, `sop20932_intra_transfers`, `sop20932_approvals`, `sop20932_extensions`, `sop20932_transporter_actions`) and DB methods (`getSop20932State`, `saveSop20932State`, `decideSop20932Approval`, `resetSop20932State`) in `server/database/db.js`, plus `/api/supervision/sop20932/*` routes in `server.js` with `localStorage` offline fallback.
+  - **Official A4 White-Paper Print / PDF Studio**: Added `#official-print-root` and `@page sop20932Portrait` / `body.printing-sop20932` print CSS in `public/supervision.css` for all 6 printable reports (`full_sop`, `stock_demand`, `fifo_proposal`, `csms_quality`, `monthly_review`, `extension_transporter`) with strict letterhead (`मध्यप्रदेश स्टेट सिविल सप्लाईज कॉर्पोरेशन लि.` + office name), `महाप्रबंधक (वितरण), म.प्र. स्टेट सिविल सप्लाईज कॉर्पोरेशन लि., मुख्यालय भोपाल।` recipient/copy line, and `DD/MM/YYYY` date formatting.
+  - **Verification**: `node -c` checks, `node tests/test-pds-sop-20932.js`, and live HTTP `GET`/`POST /api/supervision/sop20932/state` (`200 OK`) all passed.
 
 ### 2026-12-09 | Behavior Change: Removed Portal Login Password Prompt (Everywhere)
 

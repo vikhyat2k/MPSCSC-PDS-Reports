@@ -395,6 +395,130 @@ class DatabaseManager {
     `);
     await this.run(`CREATE INDEX IF NOT EXISTS idx_pds_sop_cycle_role ON supervision_pds_sop(cycle_month, role_level)`);
 
+    // Normalized tables for Full Interactive DM -> RM SOP (20932) Workflow
+    await this.run(`
+      CREATE TABLE IF NOT EXISTS sop20932_state (
+        cycle TEXT PRIMARY KEY,
+        selected_district TEXT DEFAULT 'बैतूल',
+        dm_demand_letter_json TEXT,
+        hq_demand_letter_json TEXT,
+        monthly_review_json TEXT,
+        print_config_json TEXT,
+        updated_at DATETIME DEFAULT CURRENT_TIMESTAMP
+      )
+    `);
+    await this.run(`
+      CREATE TABLE IF NOT EXISTS sop20932_stock_centers (
+        id TEXT PRIMARY KEY,
+        cycle TEXT NOT NULL,
+        district TEXT NOT NULL,
+        center TEXT NOT NULL,
+        commodity TEXT NOT NULL,
+        alloc3m REAL DEFAULT 0,
+        csms_stock REAL DEFAULT 0,
+        physical_stock REAL DEFAULT 0,
+        wlc_status TEXT,
+        demand_submitted_by_dm INTEGER DEFAULT 0,
+        rm_approved INTEGER DEFAULT 0,
+        rm_remark TEXT DEFAULT '',
+        sort_order INTEGER DEFAULT 0
+      )
+    `);
+    await this.run(`
+      CREATE TABLE IF NOT EXISTS sop20932_movement_orders (
+        id TEXT PRIMARY KEY,
+        cycle TEXT NOT NULL,
+        order_no TEXT NOT NULL,
+        issue_date TEXT,
+        due_date TEXT,
+        from_district TEXT,
+        to_district TEXT,
+        commodity TEXT,
+        ordered_qty REAL DEFAULT 0,
+        dispatched_qty REAL DEFAULT 0,
+        received_qty REAL DEFAULT 0,
+        csms_dispatch_entered INTEGER DEFAULT 0,
+        csms_receipt_entered INTEGER DEFAULT 0,
+        min_distance_verified INTEGER DEFAULT 0,
+        distance_km REAL DEFAULT 0,
+        stack_committee_verified INTEGER DEFAULT 0,
+        committee_members TEXT DEFAULT '',
+        stack_no TEXT DEFAULT '',
+        transporter TEXT DEFAULT '',
+        status TEXT DEFAULT 'प्रगति पर',
+        rm_csms_approved INTEGER DEFAULT 0,
+        rm_quality_approved INTEGER DEFAULT 0,
+        sort_order INTEGER DEFAULT 0
+      )
+    `);
+    await this.run(`
+      CREATE TABLE IF NOT EXISTS sop20932_intra_transfers (
+        id TEXT PRIMARY KEY,
+        cycle TEXT NOT NULL,
+        district TEXT NOT NULL,
+        from_center TEXT NOT NULL,
+        to_center TEXT NOT NULL,
+        commodity TEXT NOT NULL,
+        qty REAL DEFAULT 0,
+        crop_year TEXT,
+        annadoot_13m_covered INTEGER DEFAULT 1,
+        fifo_verified INTEGER DEFAULT 1,
+        rm_approval TEXT DEFAULT 'RM अनुमोदन लंबित',
+        approval_order_no TEXT DEFAULT '',
+        rm_remark TEXT DEFAULT '',
+        sort_order INTEGER DEFAULT 0
+      )
+    `);
+    await this.run(`
+      CREATE TABLE IF NOT EXISTS sop20932_approvals (
+        id TEXT PRIMARY KEY,
+        cycle TEXT NOT NULL,
+        point_no INTEGER NOT NULL,
+        point_label TEXT NOT NULL,
+        district TEXT NOT NULL,
+        title TEXT NOT NULL,
+        summary TEXT,
+        submitted_at TEXT,
+        status TEXT DEFAULT 'RM अनुमोदन लंबित',
+        dm_note TEXT DEFAULT '',
+        rm_remark TEXT DEFAULT '',
+        rm_order_no TEXT DEFAULT '',
+        ref_type TEXT NOT NULL,
+        ref_id TEXT NOT NULL,
+        sort_order INTEGER DEFAULT 0
+      )
+    `);
+    await this.run(`
+      CREATE TABLE IF NOT EXISTS sop20932_extensions (
+        id TEXT PRIMARY KEY,
+        cycle TEXT NOT NULL,
+        district TEXT NOT NULL,
+        order_no TEXT NOT NULL,
+        original_due_date TEXT,
+        requested_date TEXT,
+        reason TEXT,
+        rm_opinion TEXT DEFAULT '',
+        status TEXT DEFAULT 'RM अनुमोदन लंबित',
+        sort_order INTEGER DEFAULT 0
+      )
+    `);
+    await this.run(`
+      CREATE TABLE IF NOT EXISTS sop20932_transporter_actions (
+        id TEXT PRIMARY KEY,
+        cycle TEXT NOT NULL,
+        district TEXT NOT NULL,
+        order_no TEXT NOT NULL,
+        transporter TEXT NOT NULL,
+        delay_days INTEGER DEFAULT 0,
+        dm_action_status TEXT,
+        dm_penalty_amount REAL DEFAULT 0,
+        dm_note TEXT DEFAULT '',
+        rm_review_status TEXT DEFAULT 'RM अनुमोदन लंबित',
+        rm_direct_action TEXT DEFAULT '',
+        sort_order INTEGER DEFAULT 0
+      )
+    `);
+
 
     // Migration: add scheme and insights columns if they don't exist
     try {
@@ -2505,6 +2629,331 @@ class DatabaseManager {
     ]);
 
     return await this.get('SELECT * FROM supervision_pds_sop WHERE id = ?', [id]);
+  }
+
+  /**
+   * Default SOP 20932 Workflow Seed Data (Betul 10 Issue Centers + Narmadapuram Division)
+   */
+  getInitialSop20932SeedData(cycle = 'दिसम्बर 2026 (आवंटन: जन–मार्च 2027)') {
+    return {
+      cycle,
+      selectedDistrict: 'बैतूल',
+      dmDemandLetter: { letterNo: 'DM/BTL/PDS/2026/104', date: '2026-12-03', sentToRM: false, rmApproved: false, rmRemark: '' },
+      hqDemandLetter: { sent: false, letterNo: '', date: '2026-12-04', remarks: '' },
+      printConfig: {
+        reportType: 'full_sop',
+        recipient: 'RM',
+        letterNo: 'क्रमांक/मप्रस्टेटसिसका/बैतूल/2026-27/___',
+        letterDate: '2026-12-09',
+        officerName: '',
+        includeCopyTo: true
+      },
+      approvals: [
+        {
+          id: 'apr-1', pointNo: 1, pointLabel: 'बिंदु 01: CSMS–भौतिक स्टॉक WLC सुधार', district: 'बैतूल',
+          title: 'प्रदायकेन्द्र बैतूल (कोठीबाजार) — 70 MT CSMS अंतर सुधार',
+          summary: 'गेहूँ | CSMS: 3650 MT | भौतिक: 3580 MT | अंतर: +70 MT | WLC सुधार अनुरोध',
+          submittedAt: '2026-12-03 11:20', status: 'RM अनुमोदन लंबित',
+          dmNote: 'भौतिक सत्यापन पंजिका अनुसार 70 MT का अंतर परिलक्षित; WLC से समन्वय हेतु प्रेषित।',
+          rmRemark: '', rmOrderNo: '', refType: 'stock', refId: 'ic-1'
+        },
+        {
+          id: 'apr-2', pointNo: 4, pointLabel: 'बिंदु 04: 13-माह FIFO अंतर-प्रदायकेन्द्र प्रस्ताव', district: 'बैतूल',
+          title: 'मुलताई → भैंसदेही (320 MT गेहूँ — RMS 2025-26 FIFO)',
+          summary: 'मुख्यमंत्री अन्नदूत 13-माह उपलब्धता सत्यापित | FIFO बैच प्रथम',
+          submittedAt: '2026-12-06 16:05', status: 'RM अनुमोदन लंबित',
+          dmNote: 'भैंसदेही प्रदायकेन्द्र पर 3 माह अग्रिम पूर्ति हेतु मुलताई से 320 MT स्थानांतरण प्रस्तावित।',
+          rmRemark: '', rmOrderNo: '', refType: 'intra', refId: 'id-1'
+        },
+        {
+          id: 'apr-3', pointNo: 6, pointLabel: 'बिंदु 06: स्टेक चयन समिति गुणवत्ता प्रमाणन', district: 'बैतूल',
+          title: 'आदेश HQ/MOV/2026-27/1158 — स्टेक STK-BTL-14 (चावल)',
+          summary: 'बैतूल → हरदा (450 MT) | न्यूनतम दूरी 148 किमी सत्यापित | समिति निरीक्षण पूर्ण',
+          submittedAt: '2026-12-08 14:40', status: 'RM अनुमोदन लंबित',
+          dmNote: 'स्टेक चयन समिति द्वारा FAQ मानक के अनुरूप पाया गया; अनुमोदन हेतु प्रस्तुत।',
+          rmRemark: '', rmOrderNo: '', refType: 'order_quality', refId: 'mo-2'
+        },
+        {
+          id: 'apr-4', pointNo: 8, pointLabel: 'बिंदु 08: परिवहन अवधि विस्तार अनुरोध', district: 'बैतूल',
+          title: 'आदेश HQ/MOV/2026-27/1158 — 10 दिवस अवधि विस्तार रिक्वेस्ट',
+          summary: 'मूल अंतिम तिथि: 18/12/2026 → वांछित तिथि: 28/12/2026 (शेष 240 MT चावल)',
+          submittedAt: '2026-12-09 10:15', status: 'RM अनुमोदन लंबित',
+          dmNote: 'रेक लोडिंग एवं मार्ग अवरोध के कारण 10 दिवस अतिरिक्त अवधि हेतु मुख्यालय अग्रेषित करने का अनुरोध।',
+          rmRemark: '', rmOrderNo: '', refType: 'extension', refId: 'ext-1'
+        },
+        {
+          id: 'apr-5', pointNo: 9, pointLabel: 'बिंदु 09: विलंबित परिवहनकर्ता कार्यवाही समीक्षा', district: 'बैतूल',
+          title: 'सतपुड़ा ट्रांसपोर्ट कंपनी — 6 दिवस विलंब (₹25,000 शास्ति)',
+          summary: 'आदेश HQ/MOV/2026-27/1158 | कारण बताओ नोटिस क्र. 812 जारी',
+          submittedAt: '2026-12-09 12:30', status: 'RM अनुमोदन लंबित',
+          dmNote: 'अनुबंध की शर्तों अनुसार कारण बताओ नोटिस एवं ₹25,000 शास्ति प्रस्तावित की गई।',
+          rmRemark: '', rmOrderNo: '', refType: 'transporter', refId: 'tr-1'
+        }
+      ],
+      stockCenters: [
+        { id: 'ic-1', district: 'बैतूल', center: 'प्रदायकेन्द्र बैतूल (कोठीबाजार)', commodity: 'गेहूँ', alloc3m: 4200, csmsStock: 3650, physicalStock: 3580, wlcStatus: 'RM अनुमोदन लंबित', demandSubmittedByDM: true, rmApproved: false, rmRemark: '' },
+        { id: 'ic-2', district: 'बैतूल', center: 'प्रदायकेन्द्र आमला', commodity: 'चावल', alloc3m: 2600, csmsStock: 2150, physicalStock: 2150, wlcStatus: 'मिलान पूर्ण', demandSubmittedByDM: true, rmApproved: false, rmRemark: '' },
+        { id: 'ic-3', district: 'बैतूल', center: 'प्रदायकेन्द्र मुलताई', commodity: 'गेहूँ', alloc3m: 3100, csmsStock: 3420, physicalStock: 3420, wlcStatus: 'मिलान पूर्ण', demandSubmittedByDM: true, rmApproved: false, rmRemark: '' },
+        { id: 'ic-4', district: 'बैतूल', center: 'प्रदायकेन्द्र भैंसदेही', commodity: 'चावल', alloc3m: 1950, csmsStock: 1480, physicalStock: 1420, wlcStatus: 'अंतर परिलक्षित (DM प्रविष्टि शेष)', demandSubmittedByDM: false, rmApproved: false, rmRemark: '' },
+        { id: 'ic-5', district: 'बैतूल', center: 'प्रदायकेन्द्र शाहपुर', commodity: 'गेहूँ', alloc3m: 1750, csmsStock: 1520, physicalStock: 1520, wlcStatus: 'मिलान पूर्ण', demandSubmittedByDM: false, rmApproved: false, rmRemark: '' },
+        { id: 'ic-6', district: 'बैतूल', center: 'प्रदायकेन्द्र घोड़ाडोंगरी', commodity: 'चावल', alloc3m: 1620, csmsStock: 1390, physicalStock: 1390, wlcStatus: 'मिलान पूर्ण', demandSubmittedByDM: false, rmApproved: false, rmRemark: '' },
+        { id: 'ic-7', district: 'बैतूल', center: 'प्रदायकेन्द्र चिचोली', commodity: 'गेहूँ', alloc3m: 1450, csmsStock: 1450, physicalStock: 1450, wlcStatus: 'मिलान पूर्ण', demandSubmittedByDM: false, rmApproved: false, rmRemark: '' },
+        { id: 'ic-8', district: 'बैतूल', center: 'प्रदायकेन्द्र आठनेर', commodity: 'चावल', alloc3m: 1380, csmsStock: 1210, physicalStock: 1210, wlcStatus: 'मिलान पूर्ण', demandSubmittedByDM: false, rmApproved: false, rmRemark: '' },
+        { id: 'ic-9', district: 'बैतूल', center: 'प्रदायकेन्द्र प्रभात पट्टन', commodity: 'गेहूँ', alloc3m: 1540, csmsStock: 1320, physicalStock: 1320, wlcStatus: 'मिलान पूर्ण', demandSubmittedByDM: false, rmApproved: false, rmRemark: '' },
+        { id: 'ic-10', district: 'बैतूल', center: 'प्रदायकेन्द्र भीमपुर', commodity: 'चावल', alloc3m: 1680, csmsStock: 1410, physicalStock: 1410, wlcStatus: 'मिलान पूर्ण', demandSubmittedByDM: false, rmApproved: false, rmRemark: '' },
+        { id: 'ic-11', district: 'नर्मदापुरम', center: 'प्रदायकेन्द्र इटारसी', commodity: 'गेहूँ', alloc3m: 5100, csmsStock: 4700, physicalStock: 4700, wlcStatus: 'मिलान पूर्ण', demandSubmittedByDM: true, rmApproved: true, rmRemark: 'सत्यापित' },
+        { id: 'ic-12', district: 'हरदा', center: 'प्रदायकेन्द्र हरदा (टिमरनी)', commodity: 'चावल', alloc3m: 2400, csmsStock: 1920, physicalStock: 1875, wlcStatus: 'RM अनुमोदन लंबित', demandSubmittedByDM: true, rmApproved: false, rmRemark: '' }
+      ],
+      movementOrders: [
+        { id: 'mo-1', orderNo: 'HQ/MOV/2026-27/1142', issueDate: '2026-12-07', dueDate: '2026-12-22', fromDistrict: 'नर्मदापुरम', toDistrict: 'बैतूल', commodity: 'गेहूँ', orderedQty: 620, dispatchedQty: 480, receivedQty: 420, csmsDispatchEntered: true, csmsReceiptEntered: false, minDistanceVerified: true, distanceKm: 112, stackCommitteeVerified: true, committeeMembers: 'श्री आर. के. शर्मा (QA), श्री एम. पटेल (प्रभारी)', stackNo: 'STK-NRM-08/2025-26 (FAQ)', transporter: 'महाकाल रोडलाइन्स', status: 'प्रगति पर', rmCsmsApproved: false, rmQualityApproved: true },
+        { id: 'mo-2', orderNo: 'HQ/MOV/2026-27/1158', issueDate: '2026-12-08', dueDate: '2026-12-18', fromDistrict: 'बैतूल', toDistrict: 'हरदा', commodity: 'चावल', orderedQty: 450, dispatchedQty: 210, receivedQty: 180, csmsDispatchEntered: true, csmsReceiptEntered: true, minDistanceVerified: true, distanceKm: 148, stackCommitteeVerified: true, committeeMembers: 'श्री एस. वर्मा (DM प्रतिनिधि), श्री ए. देशमुख (QA)', stackNo: 'STK-BTL-14/2025-26 (FAQ)', transporter: 'सतपुड़ा ट्रांसपोर्ट कंपनी', status: 'विलंबित', rmCsmsApproved: false, rmQualityApproved: false },
+        { id: 'mo-3', orderNo: 'HQ/MOV/2026-27/1164', issueDate: '2026-12-09', dueDate: '2026-12-25', fromDistrict: 'सीहोर (अन्य संभाग)', toDistrict: 'बैतूल', commodity: 'गेहूँ', orderedQty: 500, dispatchedQty: 500, receivedQty: 310, csmsDispatchEntered: true, csmsReceiptEntered: false, minDistanceVerified: true, distanceKm: 195, stackCommitteeVerified: true, committeeMembers: 'सीहोर स्टेक चयन समिति', stackNo: 'STK-SHR-22/2025-26 (FAQ)', transporter: 'नर्मदा फ्रेट कैरियर्स', status: 'प्रगति पर', rmCsmsApproved: false, rmQualityApproved: true }
+      ],
+      intraDistrictTransfers: [
+        { id: 'id-1', district: 'बैतूल', fromCenter: 'प्रदायकेन्द्र मुलताई', toCenter: 'प्रदायकेन्द्र भैंसदेही', commodity: 'गेहूँ', qty: 320, cropYear: 'RMS 2025-26 (FIFO प्रथम)', annadoot13mCovered: true, fifoVerified: true, rmApproval: 'RM अनुमोदन लंबित', approvalOrderNo: '', rmRemark: '' },
+        { id: 'id-2', district: 'नर्मदापुरम', fromCenter: 'प्रदायकेन्द्र पिपरिया', toCenter: 'प्रदायकेन्द्र इटारसी', commodity: 'चावल', qty: 240, cropYear: 'KMS 2025-26 (FIFO प्रथम)', annadoot13mCovered: true, fifoVerified: true, rmApproval: 'RM स्वीकृत', approvalOrderNo: 'RM/NRM/FIFO/2026/88', rmRemark: 'स्वीकृत' }
+      ],
+      monthlyReview: {
+        meetingDate: '2026-12-28',
+        venue: 'क्षेत्रीय कार्यालय सभागार, नर्मदापुरम (एवं VC)',
+        dmSubmissions: {
+          'बैतूल': { dispatched: 210, received: 730, inTransit: 250, note: 'दिसम्बर माह के CSMS मिलान आंकड़े सत्यापित।', submitted: false, rmApproved: false, rmRemark: '' },
+          'नर्मदापुरम': { dispatched: 480, received: 390, inTransit: 60, note: 'पुष्टि प्रेषित।', submitted: true, rmApproved: true, rmRemark: 'सत्यापित' },
+          'हरदा': { dispatched: 0, received: 180, inTransit: 30, note: 'प्रतीक्षित', submitted: false, rmApproved: false, rmRemark: '' }
+        },
+        minutesText: 'संभागान्तर्गत जिलों में 3 माह अग्रिम उपलब्धता, CSMS प्रविष्टि शत-प्रतिशत पूर्ण करने एवं विलंबित परिवहनकर्ताओं पर अनुबंध अनुसार शास्ति अधिरोपित करने के निर्देश दिए गए।',
+        sentToHQ: false,
+        hqLetterNo: ''
+      },
+      extensionRequests: [
+        { id: 'ext-1', district: 'बैतूल', orderNo: 'HQ/MOV/2026-27/1158', originalDueDate: '2026-12-18', requestedDate: '2026-12-28', reason: 'रेक लोडिंग एवं मार्ग अवरोध के कारण 240 MT चावल प्रेषण हेतु 10 दिवस अतिरिक्त अवधि की आवश्यकता।', rmOpinion: '', status: 'RM अनुमोदन लंबित' }
+      ],
+      transporterActions: [
+        { id: 'tr-1', district: 'बैतूल', orderNo: 'HQ/MOV/2026-27/1158', transporter: 'सतपुड़ा ट्रांसपोर्ट कंपनी', delayDays: 6, dmActionStatus: 'कारण बताओ नोटिस जारी', dmPenaltyAmount: 25000, dmNote: 'पत्र क्र. 812 दिनांक 08/12/2026 द्वारा नोटिस एवं ₹25,000 शास्ति प्रस्तावित।', rmReviewStatus: 'RM अनुमोदन लंबित', rmDirectAction: '' },
+        { id: 'tr-2', district: 'हरदा', orderNo: 'HQ/MOV/2026-27/1120', transporter: 'विंध्याचल लॉजिस्टिक्स', delayDays: 9, dmActionStatus: 'कार्यवाही नहीं की गई', dmPenaltyAmount: 0, dmNote: 'DM स्तर से अभी तक कोई कार्यवाही दर्ज नहीं।', rmReviewStatus: 'RM हस्तक्षेप आवश्यक', rmDirectAction: '' }
+      ]
+    };
+  }
+
+  async getSop20932State(cycle = 'दिसम्बर 2026 (आवंटन: जन–मार्च 2027)') {
+    const existing = await this.get('SELECT * FROM sop20932_state WHERE cycle = ?', [cycle]);
+    if (!existing) {
+      const seed = this.getInitialSop20932SeedData(cycle);
+      await this.saveSop20932State(seed);
+      return seed;
+    }
+
+    const stockRows = await this.all('SELECT * FROM sop20932_stock_centers WHERE cycle = ? ORDER BY sort_order ASC, id ASC', [cycle]);
+    const moRows = await this.all('SELECT * FROM sop20932_movement_orders WHERE cycle = ? ORDER BY sort_order ASC, id ASC', [cycle]);
+    const intraRows = await this.all('SELECT * FROM sop20932_intra_transfers WHERE cycle = ? ORDER BY sort_order ASC, id ASC', [cycle]);
+    const aprRows = await this.all('SELECT * FROM sop20932_approvals WHERE cycle = ? ORDER BY sort_order ASC, id ASC', [cycle]);
+    const extRows = await this.all('SELECT * FROM sop20932_extensions WHERE cycle = ? ORDER BY sort_order ASC, id ASC', [cycle]);
+    const trRows = await this.all('SELECT * FROM sop20932_transporter_actions WHERE cycle = ? ORDER BY sort_order ASC, id ASC', [cycle]);
+
+    const defaults = this.getInitialSop20932SeedData(cycle);
+    return {
+      cycle: existing.cycle,
+      selectedDistrict: existing.selected_district || 'बैतूल',
+      dmDemandLetter: this._safeJson(existing.dm_demand_letter_json, defaults.dmDemandLetter),
+      hqDemandLetter: this._safeJson(existing.hq_demand_letter_json, defaults.hqDemandLetter),
+      monthlyReview: this._safeJson(existing.monthly_review_json, defaults.monthlyReview),
+      printConfig: this._safeJson(existing.print_config_json, defaults.printConfig),
+      stockCenters: stockRows.map(r => ({
+        id: r.id, district: r.district, center: r.center, commodity: r.commodity,
+        alloc3m: r.alloc3m, csmsStock: r.csms_stock, physicalStock: r.physical_stock,
+        wlcStatus: r.wlc_status, demandSubmittedByDM: !!r.demand_submitted_by_dm,
+        rmApproved: !!r.rm_approved, rmRemark: r.rm_remark || ''
+      })),
+      movementOrders: moRows.map(r => ({
+        id: r.id, orderNo: r.order_no, issueDate: r.issue_date, dueDate: r.due_date,
+        fromDistrict: r.from_district, toDistrict: r.to_district, commodity: r.commodity,
+        orderedQty: r.ordered_qty, dispatchedQty: r.dispatched_qty, receivedQty: r.received_qty,
+        csmsDispatchEntered: !!r.csms_dispatch_entered, csmsReceiptEntered: !!r.csms_receipt_entered,
+        minDistanceVerified: !!r.min_distance_verified, distanceKm: r.distance_km,
+        stackCommitteeVerified: !!r.stack_committee_verified, committeeMembers: r.committee_members || '',
+        stackNo: r.stack_no || '', transporter: r.transporter || '', status: r.status || 'प्रगति पर',
+        rmCsmsApproved: !!r.rm_csms_approved, rmQualityApproved: !!r.rm_quality_approved
+      })),
+      intraDistrictTransfers: intraRows.map(r => ({
+        id: r.id, district: r.district, fromCenter: r.from_center, toCenter: r.to_center,
+        commodity: r.commodity, qty: r.qty, cropYear: r.crop_year,
+        annadoot13mCovered: !!r.annadoot_13m_covered, fifoVerified: !!r.fifo_verified,
+        rmApproval: r.rm_approval, approvalOrderNo: r.approval_order_no || '', rmRemark: r.rm_remark || ''
+      })),
+      approvals: aprRows.map(r => ({
+        id: r.id, pointNo: r.point_no, pointLabel: r.point_label, district: r.district,
+        title: r.title, summary: r.summary, submittedAt: r.submitted_at, status: r.status,
+        dmNote: r.dm_note || '', rmRemark: r.rm_remark || '', rmOrderNo: r.rm_order_no || '',
+        refType: r.ref_type, refId: r.ref_id
+      })),
+      extensionRequests: extRows.map(r => ({
+        id: r.id, district: r.district, orderNo: r.order_no,
+        originalDueDate: r.original_due_date, requestedDate: r.requested_date,
+        reason: r.reason || '', rmOpinion: r.rm_opinion || '', status: r.status
+      })),
+      transporterActions: trRows.map(r => ({
+        id: r.id, district: r.district, orderNo: r.order_no, transporter: r.transporter,
+        delayDays: r.delay_days, dmActionStatus: r.dm_action_status,
+        dmPenaltyAmount: r.dm_penalty_amount, dmNote: r.dm_note || '',
+        rmReviewStatus: r.rm_review_status, rmDirectAction: r.rm_direct_action || ''
+      }))
+    };
+  }
+
+  async saveSop20932State(payload) {
+    const cycle = String(payload.cycle || 'दिसम्बर 2026 (आवंटन: जन–मार्च 2027)').trim();
+    const defaults = this.getInitialSop20932SeedData(cycle);
+    await this.run('BEGIN TRANSACTION');
+    try {
+      await this.run(`
+        INSERT INTO sop20932_state (cycle, selected_district, dm_demand_letter_json, hq_demand_letter_json, monthly_review_json, print_config_json, updated_at)
+        VALUES (?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP)
+        ON CONFLICT(cycle) DO UPDATE SET
+          selected_district = excluded.selected_district,
+          dm_demand_letter_json = excluded.dm_demand_letter_json,
+          hq_demand_letter_json = excluded.hq_demand_letter_json,
+          monthly_review_json = excluded.monthly_review_json,
+          print_config_json = excluded.print_config_json,
+          updated_at = CURRENT_TIMESTAMP
+      `, [
+        cycle,
+        payload.selectedDistrict || 'बैतूल',
+        JSON.stringify(payload.dmDemandLetter || defaults.dmDemandLetter),
+        JSON.stringify(payload.hqDemandLetter || defaults.hqDemandLetter),
+        JSON.stringify(payload.monthlyReview || defaults.monthlyReview),
+        JSON.stringify(payload.printConfig || defaults.printConfig)
+      ]);
+
+      await this.run('DELETE FROM sop20932_stock_centers WHERE cycle = ?', [cycle]);
+      for (const [idx, c] of (payload.stockCenters || []).entries()) {
+        await this.run(`
+          INSERT INTO sop20932_stock_centers (id, cycle, district, center, commodity, alloc3m, csms_stock, physical_stock, wlc_status, demand_submitted_by_dm, rm_approved, rm_remark, sort_order)
+          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        `, [c.id, cycle, c.district, c.center, c.commodity, Number(c.alloc3m) || 0, Number(c.csmsStock) || 0, Number(c.physicalStock) || 0, c.wlcStatus || '', c.demandSubmittedByDM ? 1 : 0, c.rmApproved ? 1 : 0, c.rmRemark || '', idx]);
+      }
+
+      await this.run('DELETE FROM sop20932_movement_orders WHERE cycle = ?', [cycle]);
+      for (const [idx, o] of (payload.movementOrders || []).entries()) {
+        await this.run(`
+          INSERT INTO sop20932_movement_orders (id, cycle, order_no, issue_date, due_date, from_district, to_district, commodity, ordered_qty, dispatched_qty, received_qty, csms_dispatch_entered, csms_receipt_entered, min_distance_verified, distance_km, stack_committee_verified, committee_members, stack_no, transporter, status, rm_csms_approved, rm_quality_approved, sort_order)
+          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        `, [o.id, cycle, o.orderNo, o.issueDate || '', o.dueDate || '', o.fromDistrict || '', o.toDistrict || '', o.commodity || '', Number(o.orderedQty) || 0, Number(o.dispatchedQty) || 0, Number(o.receivedQty) || 0, o.csmsDispatchEntered ? 1 : 0, o.csmsReceiptEntered ? 1 : 0, o.minDistanceVerified ? 1 : 0, Number(o.distanceKm) || 0, o.stackCommitteeVerified ? 1 : 0, o.committeeMembers || '', o.stackNo || '', o.transporter || '', o.status || 'प्रगति पर', o.rmCsmsApproved ? 1 : 0, o.rmQualityApproved ? 1 : 0, idx]);
+      }
+
+      await this.run('DELETE FROM sop20932_intra_transfers WHERE cycle = ?', [cycle]);
+      for (const [idx, t] of (payload.intraDistrictTransfers || []).entries()) {
+        await this.run(`
+          INSERT INTO sop20932_intra_transfers (id, cycle, district, from_center, to_center, commodity, qty, crop_year, annadoot_13m_covered, fifo_verified, rm_approval, approval_order_no, rm_remark, sort_order)
+          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        `, [t.id, cycle, t.district, t.fromCenter, t.toCenter, t.commodity, Number(t.qty) || 0, t.cropYear || '', t.annadoot13mCovered ? 1 : 0, t.fifoVerified ? 1 : 0, t.rmApproval || 'RM अनुमोदन लंबित', t.approvalOrderNo || '', t.rmRemark || '', idx]);
+      }
+
+      await this.run('DELETE FROM sop20932_approvals WHERE cycle = ?', [cycle]);
+      for (const [idx, a] of (payload.approvals || []).entries()) {
+        await this.run(`
+          INSERT INTO sop20932_approvals (id, cycle, point_no, point_label, district, title, summary, submitted_at, status, dm_note, rm_remark, rm_order_no, ref_type, ref_id, sort_order)
+          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        `, [a.id, cycle, Number(a.pointNo) || 1, a.pointLabel || '', a.district || 'बैतूल', a.title || '', a.summary || '', a.submittedAt || '', a.status || 'RM अनुमोदन लंबित', a.dmNote || '', a.rmRemark || '', a.rmOrderNo || '', a.refType || '', a.refId || '', idx]);
+      }
+
+      await this.run('DELETE FROM sop20932_extensions WHERE cycle = ?', [cycle]);
+      for (const [idx, e] of (payload.extensionRequests || []).entries()) {
+        await this.run(`
+          INSERT INTO sop20932_extensions (id, cycle, district, order_no, original_due_date, requested_date, reason, rm_opinion, status, sort_order)
+          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        `, [e.id, cycle, e.district, e.orderNo, e.originalDueDate || '', e.requestedDate || '', e.reason || '', e.rmOpinion || '', e.status || 'RM अनुमोदन लंबित', idx]);
+      }
+
+      await this.run('DELETE FROM sop20932_transporter_actions WHERE cycle = ?', [cycle]);
+      for (const [idx, tr] of (payload.transporterActions || []).entries()) {
+        await this.run(`
+          INSERT INTO sop20932_transporter_actions (id, cycle, district, order_no, transporter, delay_days, dm_action_status, dm_penalty_amount, dm_note, rm_review_status, rm_direct_action, sort_order)
+          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        `, [tr.id, cycle, tr.district, tr.orderNo, tr.transporter, Number(tr.delayDays) || 0, tr.dmActionStatus || '', Number(tr.dmPenaltyAmount) || 0, tr.dmNote || '', tr.rmReviewStatus || 'RM अनुमोदन लंबित', tr.rmDirectAction || '', idx]);
+      }
+
+      await this.run('COMMIT');
+      return await this.getSop20932State(cycle);
+    } catch (err) {
+      await this.run('ROLLBACK').catch(() => {});
+      throw err;
+    }
+  }
+
+  async decideSop20932Approval(cycle, approvalId, decision, remark, orderNo) {
+    const state = await this.getSop20932State(cycle);
+    const apr = state.approvals.find(a => a.id === approvalId);
+    if (!apr) throw new Error('Approval item not found');
+
+    apr.rmRemark = remark || '';
+    apr.rmOrderNo = orderNo || apr.rmOrderNo || '';
+    if (decision === 'approve') apr.status = 'RM स्वीकृत';
+    else if (decision === 'return') apr.status = 'सुधार हेतु वापस';
+    else if (decision === 'special') apr.status = 'विशेष कार्यवाही';
+
+    if (apr.refType === 'stock') {
+      const item = state.stockCenters.find(c => c.id === apr.refId);
+      if (item) {
+        if (decision === 'approve') { item.csmsStock = item.physicalStock; item.wlcStatus = 'RM स्वीकृत (WLC सुधार पूर्ण)'; item.rmApproved = true; }
+        else if (decision === 'return') { item.wlcStatus = 'सुधार हेतु वापस (RM)'; item.rmApproved = false; }
+        item.rmRemark = apr.rmRemark;
+      }
+    } else if (apr.refType === 'dm_demand') {
+      state.dmDemandLetter.rmApproved = decision === 'approve';
+      state.dmDemandLetter.rmRemark = apr.rmRemark;
+      if (decision === 'return') state.dmDemandLetter.sentToRM = false;
+    } else if (apr.refType === 'intra') {
+      const item = state.intraDistrictTransfers.find(t => t.id === apr.refId);
+      if (item) {
+        item.rmApproval = decision === 'approve' ? 'RM स्वीकृत' : 'सुधार हेतु वापस';
+        item.approvalOrderNo = decision === 'approve' ? (apr.rmOrderNo || `RM/NRM/FIFO/2026/${Math.floor(100 + Math.random() * 899)}`) : '';
+        item.rmRemark = apr.rmRemark;
+      }
+    } else if (apr.refType === 'order_csms') {
+      const ord = state.movementOrders.find(o => o.id === apr.refId);
+      if (ord) {
+        ord.rmCsmsApproved = decision === 'approve';
+        if (decision === 'approve') { ord.csmsDispatchEntered = true; ord.csmsReceiptEntered = true; }
+      }
+    } else if (apr.refType === 'order_quality') {
+      const ord = state.movementOrders.find(o => o.id === apr.refId);
+      if (ord) {
+        ord.rmQualityApproved = decision === 'approve';
+        if (decision === 'return') ord.stackCommitteeVerified = false;
+      }
+    } else if (apr.refType === 'monthly_review') {
+      const sub = state.monthlyReview.dmSubmissions && state.monthlyReview.dmSubmissions[apr.district];
+      if (sub) {
+        sub.rmApproved = decision === 'approve';
+        sub.rmRemark = apr.rmRemark;
+        if (decision === 'return') sub.submitted = false;
+      }
+    } else if (apr.refType === 'extension') {
+      const ext = state.extensionRequests.find(e => e.id === apr.refId);
+      if (ext) {
+        ext.rmOpinion = apr.rmRemark;
+        if (decision === 'approve') ext.status = 'RM अभिमत सहित HQ अग्रेषित';
+        else if (decision === 'return') ext.status = 'सुधार हेतु वापस';
+        else if (decision === 'special') ext.status = 'DM के विरुद्ध कार्यवाही प्रस्तावित';
+      }
+    } else if (apr.refType === 'transporter') {
+      const tr = state.transporterActions.find(t => t.id === apr.refId);
+      if (tr) {
+        if (decision === 'approve') tr.rmReviewStatus = 'RM स्वीकृत (समीक्षा पूर्ण)';
+        else if (decision === 'return') tr.rmReviewStatus = 'सुधार हेतु वापस';
+        else if (decision === 'special') {
+          tr.rmReviewStatus = 'RM स्तर से स्वतः कार्यवाही';
+          tr.rmDirectAction = apr.rmRemark || 'RM द्वारा ₹50,000 शास्ति व अंतिम चेतावनी जारी';
+        }
+      }
+    }
+
+    return await this.saveSop20932State(state);
+  }
+
+  async resetSop20932State(cycle = 'दिसम्बर 2026 (आवंटन: जन–मार्च 2027)') {
+    const seed = this.getInitialSop20932SeedData(cycle);
+    return await this.saveSop20932State(seed);
   }
 
   /**

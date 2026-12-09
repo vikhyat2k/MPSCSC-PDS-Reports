@@ -4863,6 +4863,62 @@ app.post('/api/supervision/pds-sop', async (req, res) => {
     }
 });
 
+// Full Interactive DM -> RM SOP (20932) Workflow Endpoints
+app.get('/api/supervision/sop20932/state', async (req, res) => {
+    try {
+        const cycle = String(req.query.cycle || 'दिसम्बर 2026 (आवंटन: जन–मार्च 2027)').trim();
+        const state = await db.getSop20932State(cycle);
+        res.json({ success: true, state });
+    } catch (err) {
+        console.error('Error loading SOP 20932 state:', err);
+        res.status(500).json({ error: 'Failed to load SOP 20932 state: ' + err.message });
+    }
+});
+
+app.post('/api/supervision/sop20932/state', async (req, res) => {
+    try {
+        if (!req.body || !req.body.stockCenters || !req.body.approvals) {
+            return res.status(400).json({ error: 'Valid SOP 20932 state payload is required' });
+        }
+        const state = await db.saveSop20932State(req.body);
+        res.json({ success: true, state });
+    } catch (err) {
+        console.error('Error saving SOP 20932 state:', err);
+        res.status(500).json({ error: 'Failed to save SOP 20932 state: ' + err.message });
+    }
+});
+
+app.post('/api/supervision/sop20932/approvals/:id/decide', async (req, res) => {
+    try {
+        const { cycle, decision, remark, orderNo } = req.body || {};
+        if (!['approve', 'return', 'special'].includes(decision)) {
+            return res.status(400).json({ error: 'Invalid decision; expected approve, return, or special' });
+        }
+        const state = await db.decideSop20932Approval(
+            cycle || 'दिसम्बर 2026 (आवंटन: जन–मार्च 2027)',
+            req.params.id,
+            decision,
+            remark || '',
+            orderNo || ''
+        );
+        res.json({ success: true, state });
+    } catch (err) {
+        console.error('Error applying RM decision on SOP 20932:', err);
+        res.status(500).json({ error: 'Failed to record RM decision: ' + err.message });
+    }
+});
+
+app.post('/api/supervision/sop20932/reset', async (req, res) => {
+    try {
+        const cycle = String((req.body && req.body.cycle) || 'दिसम्बर 2026 (आवंटन: जन–मार्च 2027)').trim();
+        const state = await db.resetSop20932State(cycle);
+        res.json({ success: true, state });
+    } catch (err) {
+        console.error('Error resetting SOP 20932 state:', err);
+        res.status(500).json({ error: 'Failed to reset SOP 20932 state: ' + err.message });
+    }
+});
+
 // ─────────────────────────────────────────────
 // OFFICIAL GMAIL OAUTH & INGESTION API
 // ─────────────────────────────────────────────

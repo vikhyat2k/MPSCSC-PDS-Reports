@@ -370,47 +370,9 @@
                  VIEW 2B: PDS LIFTING & DISTRIBUTION SOP (20932 / 07.12.2026)
                  ════════════════════════════════════════════════ -->
             <section class="superv-view" id="view-pds-sop">
-                <div class="superv-card">
-                    <div class="superv-card-header" style="flex-wrap:wrap; gap:12px;">
-                        <div>
-                            <div class="superv-card-title">
-                                <span>📦 पीडीएस खाद्यान्न उठाव एवं वितरण पर्यवेक्षण SOP</span>
-                                <span class="badge">पत्र क्र. वितरण/20932/2026-27/494 · दिनांक 07.12.2026</span>
-                            </div>
-                            <div style="font-size:12px; color:var(--text-muted); margin-top:4px;">प्रबंध संचालक, म.प्र. स्टेट सिविल सप्लाईज कार्पोरेशन लि., मुख्यालय भोपाल द्वारा जारी 9-बिंदु मासिक पर्यवेक्षण SOP (DM एवं RM दोनों स्तरों हेतु)</div>
-                        </div>
-                        <div style="display:flex; gap:10px; align-items:center; flex-wrap:wrap;">
-                            <input type="month" id="sopCycleMonth" class="form-control" style="width:auto; min-width:155px;" onchange="loadPdsSopProgress()">
-                            <select id="sopRoleSelector" class="form-control" style="width:auto; min-width:210px;" onchange="onSopRoleChange()">
-                                <option value="dm">🏢 जिला प्रबंधक (DM बैतूल स्तर)</option>
-                                <option value="rm">🏛️ क्षेत्रीय प्रबंधक (RM संभाग स्तर)</option>
-                            </select>
-                            <button class="btn btn-primary btn-sm" onclick="printPdsSopReport()">🖨️ SOP प्रतिवेदन प्रिंट करें</button>
-                        </div>
-                    </div>
-
-                    <!-- Monthly SOP Window Strip -->
-                    <div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(240px, 1fr)); gap:12px; margin-bottom:18px;">
-                        <div style="background:rgba(245,158,11,0.1); border:1px solid rgba(245,158,11,0.3); border-radius:10px; padding:12px 14px;">
-                            <div style="font-weight:700; font-size:13px; color:var(--superv-warning);">📅 माह की 1 से 5 तारीख (कमी मांग विंडो)</div>
-                            <div style="font-size:12px; color:var(--text-muted); margin-top:4px;">आगामी 3 माह के आवंटन अनुसार प्रदायकेन्द्र-वार कमी की मांग मुख्यालय वितरण शाखा को प्रेषित करना (बिंदु 2)।</div>
-                        </div>
-                        <div style="background:rgba(14,165,233,0.1); border:1px solid rgba(14,165,233,0.3); border-radius:10px; padding:12px 14px;">
-                            <div style="font-weight:700; font-size:13px; color:#38bdf8;">🚚 माह की 6 से 10 तारीख (अंतर-जिला परिवहन आदेश)</div>
-                            <div style="font-size:12px; color:var(--text-muted); margin-top:4px;">मुख्यालय वितरण शाखा द्वारा मांग अनुसार आवश्यकता आकलन कर अंतर-जिला परिवहन आदेश जारी करना (बिंदु 3)।</div>
-                        </div>
-                        <div style="background:rgba(16,185,129,0.1); border:1px solid rgba(16,185,129,0.3); border-radius:10px; padding:12px 14px;">
-                            <div style="font-weight:700; font-size:13px; color:var(--superv-success);">🔄 सतत एवं मासिक समीक्षा (13 माह FIFO + CSMS)</div>
-                            <div style="font-size:12px; color:var(--text-muted); margin-top:4px;">13 माह अन्नदूत/FIFO, CSMS प्रेषित-प्राप्ति मिलान, स्टेक चयन गुणवत्ता जांच एवं मासिक समीक्षा कार्यवाही विवरण (बिंदु 1, 4–9)।</div>
-                        </div>
-                    </div>
-
-                    <!-- KPI Summary Bar -->
-                    <div id="sopKpiSummary" style="display:grid; grid-template-columns:repeat(auto-fit, minmax(160px, 1fr)); gap:12px; margin-bottom:20px;"></div>
-
-                    <!-- 9-Point SOP Interactive Checklist -->
-                    <div id="pdsSopContainer" style="display:flex; flex-direction:column; gap:14px;">
-                        <div style="text-align:center; padding:24px; color:var(--text-muted);">SOP डेटा लोड हो रहा है...</div>
+                <div id="sop20932Root" class="sop20932-shell">
+                    <div class="sop20932-card" style="text-align:center; padding:28px; color:var(--text-muted);">
+                        पीडीएस SOP (20932) कार्यप्रवाह लोड हो रहा है...
                     </div>
                 </div>
             </section>
@@ -2275,6 +2237,23 @@
 </div>
 
 <div id="nav-hover-tooltip"></div>
+<div id="sop20932ToastContainer" style="position:fixed; bottom:18px; right:18px; z-index:9999; display:flex; flex-direction:column; gap:8px;"></div>
+
+<!-- Dedicated SOP 20932 Modal -->
+<div class="superv-modal-overlay" id="modalSop20932">
+    <div class="superv-modal-box" style="max-width:780px;">
+        <div class="superv-modal-header">
+            <h3 style="margin:0; font-size:16px; color:var(--text-main);" id="sop20932ModalTitle">विवरण</h3>
+            <button class="btn btn-secondary btn-sm" id="sop20932ModalCloseBtn">✕ बंद करें</button>
+        </div>
+        <div class="superv-modal-body" id="sop20932ModalBody" style="padding:20px;"></div>
+    </div>
+</div>
+
+<!-- Dedicated White-Paper A4 Official Print Root -->
+<div id="official-print-root" class="a4-paper"></div>
+
 <script src="./supervision_logic.js"></script>
+<script src="./sop20932.js"></script>
 </body>
 </html>
