@@ -923,7 +923,7 @@ Tracks what has been tested and confirmed working.
 
 ### 2026-12-10 | Feature/DevOps: Automated GitHub-to-Render Synchronization, Health Checks, Non-Destructive Seed Sync & Auto-Publish Pipeline
 
-Files: `server/database/db.js`, `server/services/reportAutoPublisher.js`, `server.js`, `scripts/sync-seed-db.js`, `scripts/predeploy-check.js`, `.github/workflows/ci-deploy.yml`, `render.yaml`, `package.json`, `.gitignore`, `database/pds-seed.db`, `reports/*`, `PROJECT_DOCS.md`
+Files: `server/database/db.js`, `server/services/reportAutoPublisher.js`, `server.js`, `scripts/sync-seed-db.js`, `scripts/predeploy-check.js`, `.github/workflows/ci-deploy.yml`, `render.yaml`, `package.json`, `.gitignore`, `.dockerignore`, `database/pds-seed.db`, `reports/*`, `PROJECT_DOCS.md`
 Type: Infrastructure / CI-CD Automation, Data Sync & Monitoring
 
 - WHAT WAS CHANGED:

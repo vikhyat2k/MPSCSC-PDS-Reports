@@ -6,9 +6,9 @@ node_modules
 .token_secret.key
 *.key
 database/pds-reports.db*
+database/backups/
 sessions/
 logs/
-reports/
 storage/
 tmp/
 scratch/
