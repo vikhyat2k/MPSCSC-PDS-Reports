@@ -15,8 +15,17 @@ RUN apt-get update && apt-get install -y \
     libsqlite3-dev \
     && rm -rf /var/lib/apt/lists/*
 
-# Create non-root user with UID 1000 required by Hugging Face Spaces
-RUN useradd -m -u 1000 user
+# Create non-root user `user` with UID 1000 (reuse existing `node` UID 1000 in node:22-bookworm-slim)
+RUN if ! id -u user >/dev/null 2>&1; then \
+        if id -nu 1000 >/dev/null 2>&1; then \
+            EXISTING_USER=$(id -nu 1000) && \
+            EXISTING_GROUP=$(id -ng 1000) && \
+            groupmod -n user "$EXISTING_GROUP" && \
+            usermod -l user -d /home/user -m "$EXISTING_USER"; \
+        else \
+            useradd -m -u 1000 user; \
+        fi; \
+    fi
 
 # Set Puppeteer to use installed Chromium
 ENV PUPPETEER_SKIP_CHROMIUM_DOWNLOAD=true

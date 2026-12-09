@@ -13,7 +13,7 @@ syc<!--
 > **System:** PDS Lifting Intelligence Portal
 > **Stack:** Node.js · Express · Puppeteer · SQLite · Vanilla HTML/CSS/JS
 > **Document Status:** LIVE — auto-updated on every project change
-> **Last Sync:** 09 December 2026, 10:28 IST
+> **Last Sync:** 09 December 2026, 10:42 IST
 
 ---
 
@@ -27,7 +27,7 @@ syc<!--
 | Open Low Issues | 0 |
 | Completed Milestones | 29 |
 | Pending Milestones | 0 |
-| Last Code Change | 09 Dec 2026 — Deployment Sync: Synced all pending security, shop-mapping, lifting reconciliation, scraper resiliency, Welfare PDF, and PDS SOP (20932) changes to GitHub `origin/main` for Render auto-deploy |
+| Last Code Change | 09 Dec 2026 — Bug Fix (Docker/Render): Fixed `Dockerfile` `useradd: UID 1000 is not unique` error on `node:22-bookworm-slim` by renaming built-in UID 1000 `node` user/group to `user` |
 | Server Status | Production-ready (run START_PORTAL.bat or CREATE_DESKTOP_SHORTCUTS.bat) |
 | CAPTCHA Solver | Active (Jimp + Tesseract, ~60% accuracy) |
 | Supervision Module | Active (`/supervision`, `supervision.html` · Orders 3/1, 3/2, SOP 20932, Common Rice KMS 2025-26 & Official Gmail Tasks) |
@@ -918,6 +918,16 @@ Tracks what has been tested and confirmed working.
 ---
 
 ## 20. CHANGE LOG (DATEWISE)
+
+### 2026-12-09 | Bug Fix: Fixed `Dockerfile` UID 1000 Conflict (`useradd: UID 1000 is not unique`) on Render
+
+Files: `Dockerfile`, `PROJECT_DOCS.md`
+Type: Bug Fix / Docker & Render Deployment
+
+- ROOT CAUSE:
+  - `node:22-bookworm-slim` already includes a built-in `node` user and group with UID/GID `1000`, causing `RUN useradd -m -u 1000 user` in `Dockerfile` (line 19) to fail on Render with `exit code: 4` (`useradd: UID 1000 is not unique`).
+- FIX:
+  - Updated `Dockerfile` to detect if UID `1000` already exists and cleanly rename the existing user/group (`node`) to `user` with home `/home/user`, falling back to `useradd -m -u 1000 user` if UID `1000` is free.
 
 ### 2026-12-09 | Deployment Sync: Full Sync to GitHub (`origin/main`) & Render Auto-Deploy
 
