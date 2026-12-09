@@ -1,7 +1,7 @@
 {
-  "publishedAt": "2026-12-09T18:34:55.147Z",
-  "reason": "manual_api",
-  "durationMs": 44,
+  "publishedAt": "2026-12-09T18:51:07.677Z",
+  "reason": "server_startup",
+  "durationMs": 520,
   "database": {
     "healthy": true,
     "totalReports": 90,
@@ -12,7 +12,7 @@
       "approved": 0
     }
   },
-  "reportsArtifactsCount": 458,
+  "reportsArtifactsCount": 459,
   "latestByScheme": {
     "nfsa": {
       "id": 658,

@@ -114,7 +114,7 @@ async function main() {
 
     // 5. Verify health & automation routes exist in server.js
     const serverSrc = fs.readFileSync(path.join(ROOT, 'server.js'), 'utf8');
-    for (const token of ['/api/health', '/healthz', '/api/automation/status', '/api/automation/publish-now', '/api/reports/:id/publish']) {
+    for (const token of ['/api/health', '/healthz', '/api/automation/status', '/api/automation/publish-now', '/api/automation/sync-reports-cloud', '/api/reports/:id/publish']) {
         if (!serverSrc.includes(token)) {
             throw new Error(`Missing route ${token} in server.js`);
         }

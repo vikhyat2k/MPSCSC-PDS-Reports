@@ -32,8 +32,10 @@ jobs:
       - name: Run pre-deploy validation (syntax, configs, seed DB integrity, routes)
         run: npm run validate
 
-      - name: Run SOP 20932 DB, API & UI verification suite
-        run: npm run test:sop
+      - name: Run SOP 20932 & Report Cloud Sync verification suites
+        run: |
+          npm run test:sop
+          npm run test:cloud-sync
 
   verify-render-deployment:
     name: Trigger & Verify Render Production Health

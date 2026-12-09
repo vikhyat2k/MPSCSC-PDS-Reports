@@ -1841,6 +1841,9 @@ app.post('/api/generate-pdf/:id', async (req, res) => {
             throw new Error('PDF generator completed without producing a valid output file.');
         }
 
+        reportAutoPublisher.schedulePublish(`pdf_generated_${scheme}_${req.params.id}`);
+        reportAutoPublisher.scheduleCloudSync(`pdf_generated_${scheme}_${req.params.id}`);
+
         res.json({
             success: true,
             pdfUrl: `/reports/${encodeURIComponent(pdfFile.filename)}`,
@@ -2432,6 +2435,9 @@ app.delete('/api/reports/:id', requireAdmin, async (req, res) => {
         }
 
         await db.deleteReport(id);
+
+        reportAutoPublisher.schedulePublish(`report_deleted_${id}`);
+        reportAutoPublisher.scheduleCloudSync(`report_deleted_${id}`);
 
         res.json({ success: true, message: 'Report and associated physical files deleted successfully' });
     } catch (error) {
@@ -5059,6 +5065,15 @@ app.post('/api/automation/publish-now', async (req, res) => {
     }
 });
 
+app.post('/api/automation/sync-reports-cloud', async (req, res) => {
+    try {
+        const result = await reportAutoPublisher.syncReportsToCloud('manual_api');
+        res.json({ success: true, result });
+    } catch (err) {
+        res.status(500).json({ error: 'Failed to sync reports to GitHub/Render: ' + err.message });
+    }
+});
+
 app.post('/api/reports/:id/publish', async (req, res) => {
     try {
         const report = await db.getReport(req.params.id);
@@ -5082,6 +5097,7 @@ app.post('/api/reports/:id/publish', async (req, res) => {
             pdfFile = await pdfGenerator.generateReport(dataProcessor.processData(rawData), report.month, report.year);
         }
         const manifest = await reportAutoPublisher.publishNow(`report_publish_${scheme}_${report.id}`);
+        reportAutoPublisher.scheduleCloudSync(`report_published_${scheme}_${report.id}`);
         res.json({
             success: true,
             reportId: report.id,
@@ -5770,11 +5786,12 @@ app.use((err, req, res, next) => {
         console.log('🏁 Initializing Database...');
         await db.init();
 
-        // Hook report persistence so every newly saved/updated report refreshes published_manifest.json automatically
+        // Hook report persistence so every newly saved/updated report refreshes published_manifest.json and syncs to cloud automatically
         const origSaveReport = db.saveReport.bind(db);
         db.saveReport = async (...args) => {
             const reportId = await origSaveReport(...args);
             reportAutoPublisher.schedulePublish('report_saved');
+            reportAutoPublisher.scheduleCloudSync('report_saved');
             return reportId;
         };
 

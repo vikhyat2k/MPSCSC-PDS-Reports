@@ -1,23 +1,45 @@
 const fs = require('fs');
 const path = require('path');
 const nodemailer = require('nodemailer');
+const { execFile } = require('child_process');
+const { syncSeedDb } = require('../../scripts/sync-seed-db');
+
+function execFileAsync(cmd, args, opts = {}) {
+    return new Promise((resolve, reject) => {
+        execFile(cmd, args, opts, (err, stdout, stderr) => {
+            if (err) {
+                err.stdout = stdout;
+                err.stderr = stderr;
+                return reject(err);
+            }
+            resolve({ stdout: String(stdout || ''), stderr: String(stderr || '') });
+        });
+    });
+}
 
 /**
  * Automated Report Publishing, Health Telemetry & Failure Notification Service
- * Keeps published report manifests & SOP summaries synchronized with SQLite changes
+ * Keeps published report manifests & SOP summaries synchronized with SQLite changes,
+ * syncs newly generated/deleted localhost reports + seed DB to GitHub/Render,
  * and provides structured logging + failure notification safeguards.
  */
 class ReportAutoPublisher {
     constructor(db, options = {}) {
         this.db = db;
-        this.reportsDir = options.reportsDir || path.join(__dirname, '../../reports');
-        this.logsDir = options.logsDir || path.join(__dirname, '../../logs');
+        this.rootDir = options.rootDir || path.join(__dirname, '../..');
+        this.reportsDir = options.reportsDir || path.join(this.rootDir, 'reports');
+        this.logsDir = options.logsDir || path.join(this.rootDir, 'logs');
         this.manifestPath = path.join(this.reportsDir, 'published_manifest.json');
         this.logFilePath = path.join(this.logsDir, 'automation.log');
         this.debounceTimer = null;
         this.isPublishing = false;
         this.lastResult = null;
         this.lastError = null;
+        this.cloudSyncTimer = null;
+        this.isSyncingCloud = false;
+        this.pendingCloudSyncReason = null;
+        this.lastCloudSync = null;
+        this.lastCloudSyncError = null;
     }
 
     async logEvent(level, event, details = {}) {
@@ -196,6 +218,109 @@ class ReportAutoPublisher {
         }, delayMs);
     }
 
+    isReportCloudSyncEnabled() {
+        if (process.env.NODE_ENV === 'production' || process.env.NODE_ENV === 'test') return false;
+        if (process.env.REPORT_CLOUD_SYNC === 'false') return false;
+        return fs.existsSync(path.join(this.rootDir, '.git'));
+    }
+
+    /**
+     * Debounced trigger after local report generation, PDF update, or deletion
+     * so added, updated, and deleted files in reports/ + database/pds-seed.db sync to GitHub/Render.
+     */
+    scheduleCloudSync(reason = 'report_change', delayMs = 8000) {
+        if (!this.isReportCloudSyncEnabled()) return false;
+        if (this.cloudSyncTimer) clearTimeout(this.cloudSyncTimer);
+        this.cloudSyncTimer = setTimeout(() => {
+            this.cloudSyncTimer = null;
+            this.syncReportsToCloud(reason).catch(err => {
+                console.warn(`⚠️ [CloudSync] Scheduled report sync (${reason}) failed:`, err.message);
+            });
+        }, delayMs);
+        if (this.cloudSyncTimer.unref) this.cloudSyncTimer.unref();
+        return true;
+    }
+
+    /**
+     * Synchronize local reports/ (including additions & deletions) and database/pds-seed.db
+     * to origin/main so Render auto-deploys exact local report state.
+     */
+    async syncReportsToCloud(reason = 'manual') {
+        if (!this.isReportCloudSyncEnabled()) {
+            return { synced: false, skipped: true, reason: 'cloud_sync_disabled_or_production' };
+        }
+        if (this.isSyncingCloud) {
+            this.pendingCloudSyncReason = reason;
+            return { synced: false, queued: true, reason: 'sync_in_progress' };
+        }
+
+        this.isSyncingCloud = true;
+        const startedAt = Date.now();
+        try {
+            await this.publishNow(`cloud_sync_${reason}`);
+            await syncSeedDb({ db: this.db, backupLabel: `cloud-${reason}` });
+
+            // Stage ONLY reports/ (additions + deletions + manifest) and database/pds-seed.db
+            await execFileAsync('git', ['add', '-A', '--', 'reports/', 'database/pds-seed.db'], { cwd: this.rootDir });
+
+            const { stdout: changedFilesRaw } = await execFileAsync(
+                'git',
+                ['diff', '--cached', '--name-status', '--', 'reports/', 'database/pds-seed.db'],
+                { cwd: this.rootDir }
+            );
+            const changedLines = changedFilesRaw.split(/\r?\n/).map(s => s.trim()).filter(Boolean);
+
+            if (changedLines.length === 0) {
+                this.lastCloudSync = {
+                    synced: false,
+                    at: new Date().toISOString(),
+                    reason,
+                    changesCount: 0,
+                    durationMs: Date.now() - startedAt
+                };
+                await this.logEvent('INFO', 'CLOUD_SYNC_NO_CHANGES', { reason });
+                return this.lastCloudSync;
+            }
+
+            const msg = `chore(data-sync): sync reports & seed DB (${reason})`;
+            await execFileAsync('git', ['commit', '-m', msg, '--', 'reports/', 'database/pds-seed.db'], { cwd: this.rootDir });
+            await execFileAsync('git', ['push', 'origin', 'main'], { cwd: this.rootDir });
+
+            // Optionally trigger Render Deploy Hook if configured locally
+            if (process.env.RENDER_DEPLOY_HOOK_URL) {
+                await fetch(process.env.RENDER_DEPLOY_HOOK_URL, { method: 'POST' }).catch(() => {});
+            }
+
+            this.lastCloudSync = {
+                synced: true,
+                at: new Date().toISOString(),
+                reason,
+                changesCount: changedLines.length,
+                changesSample: changedLines.slice(0, 10),
+                durationMs: Date.now() - startedAt
+            };
+            this.lastCloudSyncError = null;
+            await this.logEvent('INFO', 'CLOUD_SYNC_PUSHED', this.lastCloudSync);
+            console.log(`☁️ [CloudSync] Pushed ${changedLines.length} report/DB change(s) (${reason}) -> Render auto-deploy triggered.`);
+            return this.lastCloudSync;
+        } catch (err) {
+            this.lastCloudSyncError = {
+                message: err.stderr || err.message,
+                at: new Date().toISOString(),
+                reason
+            };
+            await this.notifyFailure('Local Report Cloud Sync Failed', err.stderr || err.message, { reason });
+            throw err;
+        } finally {
+            this.isSyncingCloud = false;
+            if (this.pendingCloudSyncReason) {
+                const queuedReason = this.pendingCloudSyncReason;
+                this.pendingCloudSyncReason = null;
+                this.scheduleCloudSync(`queued_${queuedReason}`, 3000);
+            }
+        }
+    }
+
     getStatus() {
         let diskManifest = null;
         try {
@@ -206,6 +331,10 @@ class ReportAutoPublisher {
         return {
             isPublishing: this.isPublishing,
             lastError: this.lastError,
+            reportCloudSyncEnabled: this.isReportCloudSyncEnabled(),
+            isSyncingCloud: this.isSyncingCloud,
+            lastCloudSync: this.lastCloudSync,
+            lastCloudSyncError: this.lastCloudSyncError,
             manifest: this.lastResult || diskManifest
         };
     }

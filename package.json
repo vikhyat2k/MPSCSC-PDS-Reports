@@ -9,6 +9,7 @@
         "validate": "node scripts/predeploy-check.js",
         "sync:seed": "node scripts/sync-seed-db.js",
         "test:sop": "node tests/test-pds-sop-20932.js",
+        "test:cloud-sync": "node tests/test-report-cloud-sync.js",
         "test:login": "node tests/test-login.js",
         "test:scrape": "node tests/test-scrape.js",
         "test:excel": "node tests/test-excel.js"

@@ -22,19 +22,24 @@ function getSql(sqliteDb, sql) {
     });
 }
 
-async function syncSeedDb() {
+async function syncSeedDb(options = {}) {
     const dbDir = path.join(__dirname, '../database');
     const livePath = path.join(dbDir, 'pds-reports.db');
     const seedPath = path.join(dbDir, 'pds-seed.db');
 
-    const db = new DatabaseManager();
-    await db.init();
+    const externalDb = options.db || null;
+    const db = externalDb || new DatabaseManager();
+    if (!externalDb) {
+        await db.init();
+    }
 
-    const backup = await db.createBackup('pre-seed-sync');
+    const backup = await db.createBackup(options.backupLabel || 'pre-seed-sync');
     console.log(`💾 Created backup: ${backup.filename} (${(backup.size / (1024 * 1024)).toFixed(2)} MB)`);
 
     await db.run('PRAGMA wal_checkpoint(TRUNCATE);');
-    await db.close();
+    if (!externalDb) {
+        await db.close();
+    }
 
     const tmpSeed = path.join(dbDir, 'pds-seed.db.tmp');
     await fs.promises.copyFile(livePath, tmpSeed);
