@@ -124,11 +124,11 @@ function computeMDMAnalytics(processedResult) {
         }
     });
 
-    const matrix = activeSectors.map(s => ({
+    const matrix = sectors.map(s => ({
         name: s.sectorName,
         block: s.block,
         transporter: s.transporter,
-        mobile: s.mobile,
+        mobile: s.mobileNumber || s.mobile || '',
         shops: s.totalShops || (s.shops ? s.shops.length : 0),
         wheatAllotted: s.wheatAllotted,
         wheatDispatched: s.wheatDispatched,
@@ -264,8 +264,8 @@ function computeICDSAnalytics(processedResult) {
             shops: s.icdsShops || []
         }));
 
-    const matrix = activeSectors.map(s => ({
-        name: s.sectorName, block: s.block, transporter: s.transporter, mobile: s.mobile, shops: s.totalShops || (s.shops ? s.shops.length : 0),
+    const matrix = sectors.map(s => ({
+        name: s.sectorName, block: s.block, transporter: s.transporter, mobile: s.mobileNumber || s.mobile || '', shops: s.totalShops || (s.shops ? s.shops.length : 0),
         wheatAllotted: s.wheatAllotted, wheatDispatched: s.wheatDispatched, wheatReceived: s.wheatReceived,
         wheatDispatchPct: cap(s.wheatDispatchPct), wheatReceiptPct: cap(s.wheatReceiptPct),
         riceAllotted: s.riceAllotted, riceDispatched: s.riceDispatched, riceReceived: s.riceReceived,
@@ -401,8 +401,8 @@ function computeWelfareAnalytics(processedResult) {
             shops: s.welfareShops || []
         }));
 
-    const matrix = activeSectors.map(s => ({
-        name: s.sectorName, block: s.block, transporter: s.transporter, mobile: s.mobile, shops: s.totalShops || (s.shops ? s.shops.length : 0),
+    const matrix = sectors.map(s => ({
+        name: s.sectorName, block: s.block, transporter: s.transporter, mobile: s.mobileNumber || s.mobile || '', shops: s.totalShops || (s.shops ? s.shops.length : 0),
         wheatAllotted: s.wheatAllotted, wheatDispatched: s.wheatDispatched, wheatReceived: s.wheatReceived,
         wheatDispatchPct: cap(s.wheatDispatchPct), wheatReceiptPct: cap(s.wheatReceiptPct),
         riceAllotted: s.riceAllotted, riceDispatched: s.riceDispatched, riceReceived: s.riceReceived,

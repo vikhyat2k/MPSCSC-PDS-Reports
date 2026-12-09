@@ -1,0 +1,32 @@
+[
+  {
+    "scheme": "nfsa",
+    "month": 11,
+    "year": 2026,
+    "shopCode": "3104017",
+    "shopName": "PATAKHEDA",
+    "sector": 9,
+    "roType": "Regular",
+    "dispatch": 187.04,
+    "posReceipt": 187.04,
+    "dispatchCommodities": {
+      "wheat": 144.92,
+      "rice": 0,
+      "sugar": 0,
+      "salt": 0,
+      "fSalt": 7.62,
+      "maize": 0,
+      "fortifiedRice": 34.5
+    },
+    "receivedCommodities": {
+      "wheat": 144.92,
+      "rice": 0,
+      "sugar": 0,
+      "salt": 0,
+      "fSalt": 7.62,
+      "maize": 0,
+      "fortifiedRice": 34.5
+    },
+    "reason": "NFSA lifting completed for November 2026 (Wheat 144.92 Qt, Fortified Rice 34.50 Qt, Salt 7.62 Qt - Total 187.04 Qt)"
+  }
+]

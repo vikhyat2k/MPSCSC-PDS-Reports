@@ -2,6 +2,7 @@ const puppeteer = require('puppeteer');
 const path = require('path');
 const fs = require('fs');
 const { v4: uuidv4 } = require('uuid');
+const { escapeHtml, configurePdfPageSecurity } = require('../utils/security');
 
 class MDMPDFGenerator {
     getMonthNameHindi(month) {
@@ -59,10 +60,10 @@ class MDMPDFGenerator {
             rows += `
                 <tr>
                     <td class="nowrap">${i + 1}</td>
-                    <td>${s.block || 'बैतूल'}</td>
-                    <td>${s.block || ''}</td>
+                    <td>${escapeHtml(s.block || 'बैतूल')}</td>
+                    <td>${escapeHtml(s.block || '')}</td>
                     <td class="nowrap">${shopCount}</td>
-                    <td>${s.sectorName || ''}</td>
+                    <td>${escapeHtml(s.sectorName || '')}</td>
                     <td class="nowrap">${fmt(s.wA)}</td>
                     <td class="nowrap">${fmt(s.wD)}</td>
                     <td class="nowrap">${pct(s.wD, s.wA)}</td>
@@ -73,8 +74,8 @@ class MDMPDFGenerator {
                     <td class="nowrap">${pct(s.rD, s.rA)}</td>
                     <td class="nowrap">${fmt(s.rR)}</td>
                     <td class="nowrap">${pct(s.rR, s.rA)}</td>
-                    <td>${s.transporter || ''}</td>
-                    <td class="nowrap">${s.mobileNumber || ''}</td>
+                    <td>${escapeHtml(s.transporter || '')}</td>
+                    <td class="nowrap">${escapeHtml(s.mobileNumber || '')}</td>
                 </tr>`;
         });
 
@@ -144,8 +145,8 @@ class MDMPDFGenerator {
         </head>
         <body>
             <h2>म०प्र० स्टेट सिविल सप्लाईज़ कार्पो लि० जिला कार्यालय बैतूल</h2>
-            <h3>MDM (मध्यान्ह भोजन) खाद्यान्न माह ${monthName} ${year} आवंटन / उठाव / रिसिविंग</h3>
-            <h4>दिनांक: ${dateStr} समय: ${timeStr}</h4>
+            <h3>MDM (मध्यान्ह भोजन) खाद्यान्न माह ${escapeHtml(monthName)} ${escapeHtml(year)} आवंटन / उठाव / रिसिविंग</h3>
+            <h4>दिनांक: ${escapeHtml(dateStr)} समय: ${escapeHtml(timeStr)}</h4>
             <table>
                 <colgroup>
                     <col class="c1"><col class="c2"><col class="c3"><col class="c4"><col class="c5">
@@ -199,6 +200,7 @@ class MDMPDFGenerator {
 
         try {
             const page = await browser.newPage();
+            await configurePdfPageSecurity(page, { allowGoogleFonts: false, allowScripts: false });
             await page.setContent(htmlContent, { waitUntil: 'networkidle0' });
             await page.pdf({ path: filepath, format: 'A4', landscape: true, printBackground: true, preferCSSPageSize: true });
             await browser.close();

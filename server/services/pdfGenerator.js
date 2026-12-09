@@ -2,6 +2,7 @@ const puppeteer = require('puppeteer');
 const path = require('path');
 const fs = require('fs');
 const { v4: uuidv4 } = require('uuid');
+const { escapeHtml, configurePdfPageSecurity } = require('../utils/security');
 
 class PDFGenerator {
     getMonthNameHindi(month) {
@@ -162,8 +163,8 @@ class PDFGenerator {
         </head>
         <body>
             <h2>म०प्र० स्टेट सिविल सप्लाईज़ कार्पो लि० जिला कार्यालय बैतूल</h2>
-            <h3>NFSA गेहूं, चावल, शक्कर, नमक माह ${monthName} ${year} रेगुलर/अतिरिक्त/पोर्टेबिलिटी , आवंटन उठाव</h3>
-            <h4>दिनांक: ${dateStr} &nbsp;&nbsp; समय: ${timeStr}</h4>
+            <h3>NFSA गेहूं, चावल, शक्कर, नमक माह ${escapeHtml(monthName)} ${escapeHtml(year)} रेगुलर/अतिरिक्त/पोर्टेबिलिटी , आवंटन उठाव</h3>
+            <h4>दिनांक: ${escapeHtml(dateStr)} &nbsp;&nbsp; समय: ${escapeHtml(timeStr)}</h4>
             <table>
                 <colgroup>
                     <col class="c1"><col class="c2"><col class="c3"><col class="c4">
@@ -272,13 +273,13 @@ class PDFGenerator {
                 // Column 2: Merged Issue Center cell (rendered only on first row of span)
                 const span = issueCenterSpans.find(s => s.startIndex === i);
                 const col2Html = span 
-                    ? `<td rowspan="${span.count}" style="vertical-align: middle; font-weight: bold; background: #ffffff;">${span.val}</td>` 
+                    ? `<td rowspan="${span.count}" style="vertical-align: middle; font-weight: bold; background: #ffffff;">${escapeHtml(span.val)}</td>` 
                     : '';
 
                 // Column 3: Merged Block cell (rendered only on first row of span)
                 const bSpan = blockSpans.find(s => s.startIndex === i);
                 const col3Html = bSpan 
-                    ? `<td rowspan="${bSpan.count}" style="vertical-align: middle; background: #ffffff;">${bSpan.val}</td>` 
+                    ? `<td rowspan="${bSpan.count}" style="vertical-align: middle; background: #ffffff;">${escapeHtml(bSpan.val)}</td>` 
                     : '';
 
                 htmlContent += `
@@ -287,15 +288,15 @@ class PDFGenerator {
                         ${col2Html}
                         ${col3Html}
                         <td>${shopCount}</td>
-                        <td>${sector.sectorName || ''}</td>
+                        <td>${escapeHtml(sector.sectorName || '')}</td>
                         <td>${(sector.allocation || 0).toFixed(2)}</td>
                         <td>${(sector.dispatch || 0).toFixed(2)}</td>
                         <td>${dispatchPct.toFixed(2)}%</td>
                         <td>${receiptPct.toFixed(2)}%</td>
                         <td class="${diffBadge.className}">${diffBadge.formatted}</td>
                         <td>${bal.toFixed(2)}</td>
-                        <td>${sector.transporter || ''}</td>
-                        <td>${sector.mobileNumber || ''}</td>
+                        <td>${escapeHtml(sector.transporter || '')}</td>
+                        <td>${escapeHtml(sector.mobileNumber || '')}</td>
                     </tr>
                 `;
             });
@@ -392,7 +393,7 @@ class PDFGenerator {
             const worstTransporters = Object.entries(transporterLagMap)
                 .sort((a, b) => b[1].diff - a[1].diff)
                 .slice(0, 3)
-                .map(([name, v]) => `${name} (+${v.diff.toFixed(1)}%)`);
+                .map(([name, v]) => `${escapeHtml(name)} (+${v.diff.toFixed(1)}%)`);
 
             // Shorten sector name to first meaningful word for compact display
             const shortName = (name) => (name || '').replace(/\s*सेक्टर.*$/i, '').replace(/\s*क्र.*$/i, '').trim() || name;
@@ -412,13 +413,13 @@ class PDFGenerator {
                     ${bottom3Sectors.map((s, idx) => {
                         const bal = Math.max(0, (s.allocation || 0) - (s.dispatch || 0));
                         const rank = ['①', '②', '③'][idx];
-                        return '<div class="analytics-card-item">' + rank + ' <b>' + shortName(s.sectorName) + '</b> — ' + (s.dispatchPercentage || 0).toFixed(1) + '% | शेष ' + bal.toFixed(0) + ' Qt. | ' + (s.transporter || 'N/A') + '</div>';
+                        return '<div class="analytics-card-item">' + rank + ' <b>' + escapeHtml(shortName(s.sectorName)) + '</b> — ' + (s.dispatchPercentage || 0).toFixed(1) + '% | शेष ' + bal.toFixed(0) + ' Qt. | ' + escapeHtml(s.transporter || 'N/A') + '</div>';
                     }).join('')}
                 </div>
                 <div class="analytics-card">
                     <div class="analytics-card-title">🔴 औसत से निम्न उठाव सेक्टर (जिला औसत: ${districtAvgDisp.toFixed(1)}%)</div>
                     <div class="analytics-card-item">• कुल उठाव: <b>${(parseFloat(totalDispatchPct) || 0).toFixed(2)}%</b> | शेष: <b>${tBal.toFixed(0)} Qt.</b> | दर: <b>${requiredDailyRate} Qt./दिन</b> (शेष दिन: ${remainingDays})</div>
-                    <div class="analytics-card-item">• औसत से कम: <b style="color:${belowAvgSectors.length > 0 ? '#b91c1c' : '#15803d'}">${belowAvgSectors.length} सेक्टर</b>${belowAvgSectors.length > 0 ? ' — ' + [...new Set(belowAvgSectors.map(s => shortName(s.sectorName)))].join(', ') : ' (कोई नहीं ✓)'}</div>
+                    <div class="analytics-card-item">• औसत से कम: <b style="color:${belowAvgSectors.length > 0 ? '#b91c1c' : '#15803d'}">${belowAvgSectors.length} सेक्टर</b>${belowAvgSectors.length > 0 ? ' — ' + [...new Set(belowAvgSectors.map(s => escapeHtml(shortName(s.sectorName))))].join(', ') : ' (कोई नहीं ✓)'}</div>
                     <div class="analytics-card-item">• पूर्ण (100%): <b style="color:#15803d">${sectorsCompleted}/${sectorList.length}</b> सेक्टर | कुल दुकानें: <b>${totalShops}</b></div>
                 </div>
             </div>
@@ -457,6 +458,7 @@ class PDFGenerator {
 
         try {
             const page = await browser.newPage();
+            await configurePdfPageSecurity(page, { allowGoogleFonts: false, allowScripts: false });
             await page.setContent(htmlContent, { waitUntil: 'networkidle0' });
             await page.pdf({
                 path: filepath,

@@ -14,12 +14,19 @@ console.log('📦 Loading modules and services...');
 
 const express = require('express');
 const cors = require('cors');
+const crypto = require('crypto');
 const path = require('path');
 const fs = require('fs');
 const nodemailer = require('nodemailer');
 const session = require('express-session');
 const FileStore = require('session-file-store')(session);
 const cron = require('node-cron');
+const {
+    escapeHtml,
+    assertSafeEnvKeyValue,
+    extractGoogleSheetId
+} = require('./server/utils/security');
+const { SEED_BRANCHES, SEED_ISSUE_CENTERS } = require('./server/data/directorySeeds');
 
 const DatabaseManager = require('./server/database/db');
 const SCMScraper = require('./server/automation/scraper_v2');
@@ -66,6 +73,7 @@ try {
 }
 
 const app = express();
+app.disable('x-powered-by');
 const PORT = process.env.PORT || 3001;
 const SERVER_VERSION = '3.5-HEAL';
 
@@ -84,7 +92,7 @@ const cleanupOrphanedBrowsers = () => {
                     if (line.toLowerCase().includes('puppeteer') || line.toLowerCase().includes('chrome-win')) {
                         const match = line.match(/\s+(\d+)\s*$/);
                         if (match) {
-                            exec(`taskkill /F /PID ${match[1]}`, () => {});
+                            exec(`taskkill /F /PID ${match[1]}`, () => { });
                             count++;
                         }
                     }
@@ -119,7 +127,7 @@ const cleanTempFiles = async (maxAgeMs = 24 * 60 * 60 * 1000) => {
                         cleaned++;
                     }
                 }
-            } catch (fileErr) {}
+            } catch (fileErr) { }
         }
         if (cleaned > 0) console.log(`🧹 [TEMP CLEANER] Cleaned up ${cleaned} stale temporary file(s) from tmp/.`);
     } catch (err) {
@@ -194,70 +202,186 @@ app.set('trust proxy', 1);
 // Session Configuration with Persistent Disk Storage (FileStore) for 30-day Remember Me
 const sessionsDir = path.join(__dirname, 'sessions');
 if (!fs.existsSync(sessionsDir)) {
-    try { fs.mkdirSync(sessionsDir, { recursive: true }); } catch (e) {}
+    try { fs.mkdirSync(sessionsDir, { recursive: true }); } catch (e) { }
 }
 
+const WEAK_SESSION_SECRETS = new Set([
+    'pds-lifting-dev-secret',
+    'my_secret_key',
+    'secret',
+    'changeme',
+    'dev-secret'
+]);
+const configuredSessionSecret = (process.env.SESSION_SECRET || '').trim();
+let effectiveSessionSecret = configuredSessionSecret;
+
+// Persistent key file fallback: ensure session secret survives server restarts even if .env is missing or weak
+const sessionSecretKeyPath = path.join(sessionsDir, '.session_secret.key');
+function getOrCreatePersistentSecret() {
+    try {
+        if (fs.existsSync(sessionSecretKeyPath)) {
+            const savedKey = fs.readFileSync(sessionSecretKeyPath, 'utf8').trim();
+            if (savedKey && savedKey.length >= 32) {
+                return savedKey;
+            }
+        }
+        const freshKey = crypto.randomBytes(32).toString('hex');
+        try {
+            fs.writeFileSync(sessionSecretKeyPath, freshKey, { encoding: 'utf8', mode: 0o600 });
+        } catch (_) { }
+        return freshKey;
+    } catch (_) {
+        return crypto.randomBytes(32).toString('hex');
+    }
+}
+
+if (!effectiveSessionSecret || effectiveSessionSecret.length < 16 || WEAK_SESSION_SECRETS.has(effectiveSessionSecret.toLowerCase())) {
+    if (process.env.STRICT_PRODUCTION_SECRETS === 'true') {
+        console.error('🚨 FATAL: SESSION_SECRET is unset or too weak while STRICT_PRODUCTION_SECRETS=true.');
+        process.exit(1);
+    }
+    effectiveSessionSecret = getOrCreatePersistentSecret();
+    console.warn('⚠️ SECURITY NOTICE: SESSION_SECRET in .env was unset or short; loaded persistent secret from sessions/.session_secret.key to preserve user sessions across restarts.');
+}
+
+const sessionStore = new FileStore({
+    path: sessionsDir,
+    ttl: 30 * 24 * 60 * 60, // 30 days session TTL
+    retries: 2,
+    logFn: () => { }
+});
+
+// Prevent express-session rolling store.touch() / writeFileAtomic races from resurrecting destroyed sessions after logout
+const revokedSessionIds = new Map();
+function markSessionRevoked(sid, ttlMs = 30 * 24 * 60 * 60 * 1000) {
+    if (!sid || typeof sid !== 'string') return;
+    revokedSessionIds.set(sid, Date.now() + ttlMs);
+    if (revokedSessionIds.size > 5000) {
+        const now = Date.now();
+        for (const [k, exp] of revokedSessionIds.entries()) {
+            if (exp <= now) revokedSessionIds.delete(k);
+        }
+        if (revokedSessionIds.size > 5000) {
+            const firstKey = revokedSessionIds.keys().next().value;
+            if (firstKey) revokedSessionIds.delete(firstKey);
+        }
+    }
+}
+function isSessionRevoked(sid) {
+    if (!sid) return false;
+    const exp = revokedSessionIds.get(sid);
+    if (!exp) return false;
+    if (exp <= Date.now()) {
+        revokedSessionIds.delete(sid);
+        return false;
+    }
+    return true;
+}
+
+const origStoreGet = sessionStore.get.bind(sessionStore);
+const origStoreSet = sessionStore.set.bind(sessionStore);
+const origStoreTouch = sessionStore.touch.bind(sessionStore);
+
+sessionStore.get = (sid, cb) => {
+    if (isSessionRevoked(sid)) {
+        try { sessionStore.destroy(sid, () => { }); } catch (_) { }
+        return cb && cb(null, null);
+    }
+    return origStoreGet(sid, cb);
+};
+sessionStore.set = (sid, sess, cb) => {
+    if (isSessionRevoked(sid)) {
+        try { sessionStore.destroy(sid, () => { }); } catch (_) { }
+        return cb && cb(null);
+    }
+    return origStoreSet(sid, sess, cb);
+};
+sessionStore.touch = (sid, sess, cb) => {
+    if (isSessionRevoked(sid)) {
+        try { sessionStore.destroy(sid, () => { }); } catch (_) { }
+        return cb && cb(null);
+    }
+    return origStoreTouch(sid, sess, cb);
+};
+
 app.use(session({
-    store: new FileStore({
-        path: sessionsDir,
-        ttl: 30 * 24 * 60 * 60, // 30 days session TTL
-        retries: 2,
-        logFn: () => {}
-    }),
-    secret: process.env.SESSION_SECRET || 'pds-lifting-dev-secret',
+    store: sessionStore,
+    secret: effectiveSessionSecret,
     resave: false,
     saveUninitialized: false,
     rolling: true, // Reset cookie expiration on active usage
     name: 'pds.sid',
     cookie: {
         maxAge: 30 * 24 * 60 * 60 * 1000, // 30 days default
-        secure: process.env.NODE_ENV === 'production' || process.env.FORCE_SECURE_COOKIE === 'true',
+        secure: process.env.FORCE_SECURE_COOKIE === 'true' ? true : 'auto',
         httpOnly: true,
         sameSite: 'lax'
     }
 }));
 
 // Middleware
-const allowedOrigins = process.env.CORS_ORIGIN ? process.env.CORS_ORIGIN.split(',') : ['*'];
+const rawCorsOrigins = process.env.CORS_ORIGIN ? process.env.CORS_ORIGIN.split(',') : [];
+const allowedOriginsSet = new Set(
+    rawCorsOrigins
+        .map(o => o.trim())
+        .filter(o => o && o !== '*')
+);
+if (process.env.PUBLIC_BASE_URL) {
+    try { allowedOriginsSet.add(new URL(process.env.PUBLIC_BASE_URL).origin); } catch (_) { }
+}
+allowedOriginsSet.add('https://pds-mpscsc.onrender.com');
+allowedOriginsSet.add(`http://localhost:${PORT}`);
+allowedOriginsSet.add(`http://127.0.0.1:${PORT}`);
+
 app.use(cors({
-    origin: allowedOrigins,
+    origin: (origin, cb) => {
+        if (!origin) return cb(null, true);
+        return cb(null, allowedOriginsSet.has(origin));
+    },
     credentials: true
 }));
-app.use(express.json());
+app.use(express.json({ limit: '5mb' }));
 
 // Security Defensive Headers (SEC-04)
 app.use((req, res, next) => {
     res.setHeader('X-Content-Type-Options', 'nosniff');
     res.setHeader('X-Frame-Options', 'SAMEORIGIN');
     res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
-    res.setHeader('X-XSS-Protection', '1; mode=block');
+    if (req.secure) {
+        res.setHeader('Strict-Transport-Security', 'max-age=15552000; includeSubDomains');
+    }
+    res.setHeader(
+        'Content-Security-Policy-Report-Only',
+        "default-src 'self'; script-src 'self' 'unsafe-inline' https://cdn.jsdelivr.net https://cdnjs.cloudflare.com; style-src 'self' 'unsafe-inline' https://cdn.jsdelivr.net https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com data:; img-src 'self' data: blob:; connect-src 'self'; frame-ancestors 'self';"
+    );
     next();
 });
 
 // ─────────────────────────────────────────────
-// SECURITY GATEKEEPER
+// STATIC FILE SERVING & PAGE AUTH GUARD
 // ─────────────────────────────────────────────
-if (process.env.NODE_ENV !== 'production') {
-    console.warn('\n⚠️⚠️⚠️ WARNING: DEVELOPMENT SECURITY GATEKEEPER ACTIVE ⚠️⚠️⚠️');
-    console.warn('Auto-login to admin account enabled. Set NODE_ENV=production to enforce authentication.\n');
-    app.use((req, res, next) => {
-        // Automatically log in all requests with the default administrator account
-        if (req.session && !req.session.user) {
-            req.session.user = {
-                id: 1,
-                username: 'dmbetul',
-                role: 'admin'
-            };
-        }
+
+// Authentication Guard for HTML Entry Pages
+const requirePageAuth = (req, res, next) => {
+    const normalizedPath = req.path.toLowerCase().replace(/\/+$/, '') || '/';
+    const isProtectedHtml =
+        normalizedPath === '/' ||
+        normalizedPath === '/supervision' ||
+        normalizedPath === '/directory' ||
+        (normalizedPath.endsWith('.html') && normalizedPath !== '/login.html');
+
+    if (!isProtectedHtml) {
         return next();
-    });
-}
+    }
+    if (req.session && req.session.user && req.session.user.id) {
+        res.setHeader('Cache-Control', 'private, no-store');
+        return next();
+    }
+    return res.redirect(302, '/login.html');
+};
 
-// ─────────────────────────────────────────────
-// STATIC FILE SERVING
-// ─────────────────────────────────────────────
+app.use(requirePageAuth);
 
-// ─────────────────────────────────────────────
 // Authentication Guard for Reports Directory (SEC-02 Fix)
 const requireReportAuth = (req, res, next) => {
     if (req.session && req.session.user && req.session.user.id) {
@@ -278,7 +402,7 @@ app.use('/reports', requireReportAuth, express.static(path.join(__dirname, 'repo
     }
 }));
 
-// Public assets from 'public' folder
+// Public assets from 'public' folder (index/html pages guarded above by requirePageAuth)
 app.use(express.static('public', { index: false }));
 
 // Explicit PWA routes for PWABuilder & Mobile APK Support
@@ -326,57 +450,178 @@ const advAnalyticsExcelGenerator = new AdvancedAnalyticsExcelGenerator();
 const advAnalyticsPdfGenerator = new AdvancedAnalyticsPdfGenerator();
 // Request tracking (already declared line 48)
 
+function safeTimingEqual(a, b) {
+    if (typeof a !== 'string' || typeof b !== 'string') return false;
+    const bufA = Buffer.from(a, 'utf8');
+    const bufB = Buffer.from(b, 'utf8');
+    if (bufA.length !== bufB.length) return false;
+    return crypto.timingSafeEqual(bufA, bufB);
+}
+
+function ensureSessionCsrfToken(sessionObj) {
+    if (!sessionObj) return null;
+    if (!sessionObj.csrfToken || typeof sessionObj.csrfToken !== 'string') {
+        sessionObj.csrfToken = crypto.randomBytes(32).toString('hex');
+    }
+    return sessionObj.csrfToken;
+}
+
+function isProtectedApiOrAliasPath(reqPath) {
+    const protectedPrefixes = ['/api', '/captcha', '/stock-position'];
+    return protectedPrefixes.some(p => reqPath === p || reqPath.startsWith(p + '/'));
+}
+
 /**
  * Authentication Middleware
- * Protects all /api/ routes except login and status
+ * Protects all /api/, /captcha/, and /stock-position/ routes except public auth/health endpoints
  */
 const requireAuth = (req, res, next) => {
-    // List of routes that do not require authentication
-    const exemptRoutes = ['/api/auth/login', '/api/status'];
-    
-    // Allow non-API routes or exempt routes to pass through
-    if (!req.path.startsWith('/api') || exemptRoutes.includes(req.path)) {
+    const exemptRoutes = ['/api/auth/login', '/api/auth/logout', '/api/auth/status', '/api/status'];
+    if (!isProtectedApiOrAliasPath(req.path) || exemptRoutes.includes(req.path)) {
         return next();
     }
-    
-    // Check if session has a valid user
+
     if (req.session && req.session.user && req.session.user.id) {
         return next();
     }
-    
-    // Return unauthorized for protected routes
+
     return res.status(401).json({ error: 'Unauthorized', authenticated: false });
 };
 
-// Apply authentication middleware to all routes
+/**
+ * Role-Based Access Control (Admin Only)
+ */
+const requireAdmin = (req, res, next) => {
+    if (req.session && req.session.user && req.session.user.role === 'admin') {
+        return next();
+    }
+    return res.status(403).json({ error: 'Forbidden: Administrator privileges required.' });
+};
+
+/**
+ * Synchronizer Token CSRF Middleware for state-changing authenticated endpoints
+ */
+const verifyCsrf = (req, res, next) => {
+    if (['GET', 'HEAD', 'OPTIONS'].includes(req.method)) {
+        return next();
+    }
+    if (!isProtectedApiOrAliasPath(req.path)) {
+        return next();
+    }
+    if (req.path === '/api/auth/login') {
+        return next();
+    }
+    if (req.path === '/api/auth/logout' && !(req.session && req.session.user && req.session.user.id)) {
+        return next();
+    }
+
+    const expectedToken = ensureSessionCsrfToken(req.session);
+    const providedToken = req.get('X-CSRF-Token') || '';
+    if (!expectedToken || !providedToken || !safeTimingEqual(providedToken, expectedToken)) {
+        return res.status(403).json({ error: 'Invalid or missing CSRF token', code: 'CSRF_INVALID' });
+    }
+    return next();
+};
+
+// Sliding-window brute-force rate limiter for login
+const loginAttempts = new Map();
+const loginIpAttempts = new Map();
+const LOGIN_WINDOW_MS = 15 * 60 * 1000;
+const LOGIN_MAX_ATTEMPTS = 10;
+const LOGIN_MAX_IP_ATTEMPTS = 25;
+
+function checkSlidingWindow(map, key, maxAttempts) {
+    const now = Date.now();
+    const arr = map.get(key);
+    if (!arr) return { limited: false, retryAfterSec: 0 };
+    const recent = arr.filter(ts => now - ts < LOGIN_WINDOW_MS);
+    if (recent.length === 0) {
+        map.delete(key);
+        return { limited: false, retryAfterSec: 0 };
+    }
+    map.set(key, recent);
+    if (recent.length >= maxAttempts) {
+        const retryAfterSec = Math.max(1, Math.ceil((LOGIN_WINDOW_MS - (now - recent[0])) / 1000));
+        return { limited: true, retryAfterSec };
+    }
+    return { limited: false, retryAfterSec: 0 };
+}
+
+function recordSlidingAttempt(map, key) {
+    const now = Date.now();
+    const arr = (map.get(key) || []).filter(ts => now - ts < LOGIN_WINDOW_MS);
+    arr.push(now);
+    map.set(key, arr);
+}
+
+// Apply authentication and CSRF middlewares
 app.use(requireAuth);
+app.use(verifyCsrf);
 
 /**
  * Authentication Routes
  */
+app.get('/api/auth/csrf', (req, res) => {
+    const csrfToken = ensureSessionCsrfToken(req.session);
+    res.setHeader('Cache-Control', 'no-store');
+    req.session.save(() => {
+        res.json({ csrfToken });
+    });
+});
+
 app.post('/api/auth/login', async (req, res) => {
-    const { username, password, rememberMe } = req.body;
-    
+    const { username, password, rememberMe } = req.body || {};
+    const clientIp = req.ip || req.socket?.remoteAddress || 'unknown';
+    const userKey = `${clientIp}|${String(username || '').trim().toLowerCase() || '_'}`;
+
+    const userLimit = checkSlidingWindow(loginAttempts, userKey, LOGIN_MAX_ATTEMPTS);
+    const ipLimit = checkSlidingWindow(loginIpAttempts, clientIp, LOGIN_MAX_IP_ATTEMPTS);
+    if (userLimit.limited || ipLimit.limited) {
+        const retryAfter = Math.max(userLimit.retryAfterSec, ipLimit.retryAfterSec);
+        res.setHeader('Retry-After', String(retryAfter));
+        return res.status(429).json({
+            error: 'too_many_attempts',
+            message: `Too many failed login attempts. Please retry after ${retryAfter} seconds.`,
+            retryAfterSeconds: retryAfter
+        });
+    }
+
+    if (typeof username !== 'string' || typeof password !== 'string' || !username.trim() || !password) {
+        recordSlidingAttempt(loginAttempts, userKey);
+        recordSlidingAttempt(loginIpAttempts, clientIp);
+        return res.status(401).json({ error: 'invalid_credentials', message: 'Invalid username or password' });
+    }
+
     try {
-        const user = await db.verifyAppUser(username, password);
+        const user = await db.verifyAppUser(username.trim(), password);
         if (user) {
-            req.session.user = {
-                id: user.id,
-                username: user.username,
-                role: user.role
-            };
-            
-            if (rememberMe) {
-                req.session.cookie.maxAge = 30 * 24 * 60 * 60 * 1000; // 30 days
-            } else {
-                req.session.cookie.maxAge = 24 * 60 * 60 * 1000; // 1 day
-            }
-            
-            req.session.save((err) => {
-                if (err) console.error('Session save error:', err);
-                res.json({ success: true, user: req.session.user });
+            loginAttempts.delete(userKey);
+            req.session.regenerate((regenErr) => {
+                if (regenErr) {
+                    console.error('Session regenerate error:', regenErr);
+                    return res.status(500).json({ error: 'server_error' });
+                }
+                req.session.user = {
+                    id: user.id,
+                    username: user.username,
+                    role: user.role
+                };
+                req.session.csrfToken = crypto.randomBytes(32).toString('hex');
+
+                if (rememberMe) {
+                    req.session.cookie.maxAge = 30 * 24 * 60 * 60 * 1000; // 30 days
+                } else {
+                    req.session.cookie.maxAge = 24 * 60 * 60 * 1000; // 1 day
+                }
+
+                req.session.save((err) => {
+                    if (err) console.error('Session save error:', err);
+                    res.json({ success: true, user: req.session.user });
+                });
             });
         } else {
+            recordSlidingAttempt(loginAttempts, userKey);
+            recordSlidingAttempt(loginIpAttempts, clientIp);
             res.status(401).json({ error: 'invalid_credentials', message: 'Invalid username or password' });
         }
     } catch (error) {
@@ -386,9 +631,25 @@ app.post('/api/auth/login', async (req, res) => {
 });
 
 app.post('/api/auth/logout', (req, res) => {
+    const sid = req.sessionID;
+    if (sid) {
+        markSessionRevoked(sid);
+    }
+    if (!req.session) {
+        res.clearCookie('pds.sid');
+        return res.json({ success: true });
+    }
     req.session.destroy((err) => {
         if (err) {
             return res.status(500).json({ error: 'Could not log out' });
+        }
+        // Re-unlink shortly after in case an immediately preceding request's in-flight store.touch writeFileAtomic completed late
+        if (sid) {
+            setTimeout(() => {
+                if (isSessionRevoked(sid)) {
+                    try { sessionStore.destroy(sid, () => { }); } catch (_) { }
+                }
+            }, 150).unref();
         }
         res.clearCookie('pds.sid');
         res.json({ success: true });
@@ -396,7 +657,7 @@ app.post('/api/auth/logout', (req, res) => {
 });
 
 app.get('/api/auth/status', (req, res) => {
-    if (req.session && req.session.user) {
+    if (req.session && req.session.user && req.session.user.id) {
         res.json({ authenticated: true, user: req.session.user });
     } else {
         res.json({ authenticated: false });
@@ -407,8 +668,14 @@ app.get('/api/auth/status', (req, res) => {
  * API Routes
  */
 
-// Get system status
+// Get system status (minimal when unauthenticated)
 app.get('/api/status', async (req, res) => {
+    if (!req.session || !req.session.user || !req.session.user.id) {
+        return res.json({
+            status: 'online',
+            timestamp: new Date().toISOString()
+        });
+    }
     const stats = await db.getStats();
     const tempScraper = new SCMScraper();
     res.json({
@@ -428,8 +695,13 @@ app.post('/api/generate-report', async (req, res) => {
     if (!val.valid) {
         return res.status(400).json({ error: val.error });
     }
+    if (!process.env.SCM_USERNAME || !process.env.SCM_PASSWORD) {
+        return res.status(400).json({
+            error: 'SCM credentials are not configured. Set SCM_USERNAME and SCM_PASSWORD in environment/.env.'
+        });
+    }
     const requestId = `nfsa_${Date.now()}`;
-    
+
     console.log(`\n⚡ [REPORT] Generation Request: Month=${month}, Year=${year} [ID: ${requestId}]`);
 
     // Global Hang Safeguard (20m)
@@ -438,10 +710,10 @@ app.post('/api/generate-report', async (req, res) => {
         if (req && req.status !== 'complete' && req.status !== 'error') {
             const lastStage = req.message || req.status || 'unknown';
             console.error(`🕒 [WATCHDOG] Request ${requestId} killed after 20m hang at stage: ${lastStage}`);
-            activeRequests.set(requestId, { 
-                status: 'error', 
-                progress: 0, 
-                error: `Govt portal response timed out at [${lastStage}]. Portal is unresponsive or blocked.` 
+            activeRequests.set(requestId, {
+                status: 'error',
+                progress: 0,
+                error: `Govt portal response timed out at [${lastStage}]. Portal is unresponsive or blocked.`
             });
             const scraper = activeScrapers.get(requestId);
             if (scraper) {
@@ -470,8 +742,8 @@ app.post('/api/generate-report', async (req, res) => {
             const startTime = Date.now();
             const roTypes = ['Regular', 'Extra', 'Portability'];
             const credentials = {
-                username: process.env.SCM_USERNAME || 'dm_447',
-                password: process.env.SCM_PASSWORD || 'dmnan@2026'
+                username: process.env.SCM_USERNAME,
+                password: process.env.SCM_PASSWORD
             };
 
             const isHeadless = req.body.headless !== undefined
@@ -712,7 +984,7 @@ app.post('/api/generate-report', async (req, res) => {
                 // Generate analytics first so we can save it
                 const analytics = analyticsService.analyzeReport(processedResult, previousReport, previousSectorAnalytics);
                 const aiInsights = await generateAiInsights(processedResult, 'nfsa', month, year);
-                
+
                 // Merge full analytics with summary for storage
                 const fullInsights = { ...analytics, aiInsights };
 
@@ -741,7 +1013,7 @@ app.post('/api/generate-report', async (req, res) => {
                     report: {
                         id: reportId,
                         filename: reportFile.filename,
-                        downloadUrl: `reports/${reportFile.filename}`,
+                        downloadUrl: `/reports/${encodeURIComponent(reportFile.filename)}`,
                         month: month,
                         year: year
                     }
@@ -755,15 +1027,21 @@ app.post('/api/generate-report', async (req, res) => {
                 const isIntegrityFail = err.message.includes('STRICT_INTEGRITY_FAILURE');
                 const isAuthFail = err.message.includes('SCM_AUTH_FAILED') || err.message.includes('Invalid User Credentials') || err.message.includes('Authentication Failed');
                 const isPortalOffline = err.message.includes('PORTAL_OFFLINE') ||
-                                        err.message.includes('ERR_CONNECTION_REFUSED') ||
-                                        err.message.includes('ERR_BLOCKED_BY_CLIENT') ||
-                                        err.message.includes('ECONNREFUSED') ||
-                                        err.message.includes('ERR_CONNECTION_TIMED_OUT') ||
-                                        err.message.includes('PORTAL_UNREACHABLE');
-                
+                    err.message.includes('ERR_CONNECTION_REFUSED') ||
+                    err.message.includes('ECONNREFUSED') ||
+                    err.message.includes('ERR_NAME_NOT_RESOLVED') ||
+                    err.message.includes('ERR_ADDRESS_UNREACHABLE');
+                const isPortalTransient = err.message.includes('PORTAL_TRANSIENT_FAILURE') ||
+                    err.message.includes('ERR_CONNECTION_CLOSED') ||
+                    err.message.includes('ERR_CONNECTION_RESET') ||
+                    err.message.includes('ERR_CONNECTION_TIMED_OUT') ||
+                    err.message.includes('PORTAL_UNREACHABLE');
+
                 let errorMsg = err.message;
                 if (isPortalOffline) {
                     errorMsg = 'Government Portal Offline: The MP SCM portal (https://scm.mp.gov.in) is currently refusing connections or undergoing maintenance. The state server is unreachable. Please try again in a few moments once the government portal resumes service.';
+                } else if (isPortalTransient) {
+                    errorMsg = 'Government Portal Network Lag: The MP SCM portal server experienced a temporary connection reset or response timeout. The government portal is online but responding slowly. Please retry your request in a few moments.';
                 } else if (isAuthFail) {
                     errorMsg = 'Authentication Failed: The portal rejected login credentials ("Invalid User Credentials"). Please verify and update SCM_USERNAME and SCM_PASSWORD in your .env file.';
                 } else if (isNoData) {
@@ -870,14 +1148,14 @@ function computeNFSADaterangeAnalytics(processedResult, fromDate, toDate, allotm
     }
 
     const activeSectorsCount = basePool.filter(s => parseFloat(s.dispatch || 0) > 0).length;
-    
+
     // Sort all sectors by dispatch
     const sorted = [...basePool].sort((a, b) => parseFloat(b.dispatch || 0) - parseFloat(a.dispatch || 0));
 
     let fullLiftedShops = 0;
     let partialLiftedShops = 0;
     let totalLiftedShops = 0;
-    
+
     const fullShopsList = [];
     const partialShopsList = [];
 
@@ -913,17 +1191,17 @@ function computeNFSADaterangeAnalytics(processedResult, fromDate, toDate, allotm
 
     Object.values(uniqueShopsMap).forEach(shop => {
         const totalShopDisp = shop.dispatch || 0;
-        
+
         if (totalShopDisp > 0) {
             totalLiftedShops++;
-            
+
             const allottedComms = shopAllotmentMapping ? shopAllotmentMapping[shop.shopCode] : null;
             let isFull = false;
-            
+
             if (allottedComms) {
                 const expectedKeys = Object.keys(allottedComms);
                 const dispatchedKeys = Object.keys(shop.dispatchedComm || {}).filter(k => shop.dispatchedComm[k] > 0);
-                
+
                 if (expectedKeys.length > 0) {
                     isFull = expectedKeys.every(k => dispatchedKeys.includes(k));
                 } else {
@@ -932,7 +1210,7 @@ function computeNFSADaterangeAnalytics(processedResult, fromDate, toDate, allotm
             } else {
                 isFull = Object.keys(shop.dispatchedComm || {}).filter(k => shop.dispatchedComm[k] > 0).length > 1;
             }
-            
+
             if (isFull) {
                 fullLiftedShops++;
                 fullShopsList.push({ name: shop.shopName, code: shop.shopCode, dispatch: shop.dispatch, comms: shop.dispatchedComm });
@@ -945,7 +1223,7 @@ function computeNFSADaterangeAnalytics(processedResult, fromDate, toDate, allotm
 
     const groupPerformersHelper = (data, sortOrder = 'desc', limit = 5) => {
         const groups = {};
-        
+
         data.forEach(s => {
             const t = s.transporter;
             if (!t || t === 'श्री - ') return;
@@ -1010,7 +1288,7 @@ function computeNFSADaterangeAnalytics(processedResult, fromDate, toDate, allotm
     const insights = [];
     insights.push({ icon: '🚚', severity: 'success', message: `${dateContext} जिले भर में कुल ${parseFloat(totals.totalDispatch).toFixed(2)} क्विंटल सामग्री प्रेषित (dispatched) की गई।` });
     insights.push({ icon: '📋', severity: 'info', message: `${dateContext} कुल ${activeSectorsCount} सेक्टरों में डिस्पैच गतिविधि दर्ज की गई।` });
-    
+
     if (allotmentMapping) {
         insights.push({ icon: '🎯', severity: 'info', message: 'प्रगति की गणना डेटाबेस में उपलब्ध मासिक आवंटन लक्ष्यों के आधार पर की जा रही है।' });
     }
@@ -1020,16 +1298,16 @@ function computeNFSADaterangeAnalytics(processedResult, fromDate, toDate, allotm
     if (zeroDispatchSectors.length > 0) {
         const zeroTransporters = [...new Set(zeroDispatchSectors.map(s => s.transporter).filter(t => t && t !== 'श्री - '))];
         if (zeroTransporters.length > 0) {
-            insights.push({ 
-                icon: '⚠️', 
-                severity: 'warning', 
-                message: `⚠️ 0 डिस्पैच / शून्य उठाओ: ${dateContext} ${zeroDispatchSectors.length} सेक्टरों (${zeroTransporters.length} परिवहनकर्ता) में कोई डिस्पैच दर्ज नहीं हुआ (${zeroTransporters.join(', ')})` 
+            insights.push({
+                icon: '⚠️',
+                severity: 'warning',
+                message: `⚠️ 0 डिस्पैच / शून्य उठाओ: ${dateContext} ${zeroDispatchSectors.length} सेक्टरों (${zeroTransporters.length} परिवहनकर्ता) में कोई डिस्पैच दर्ज नहीं हुआ (${zeroTransporters.join(', ')})`
             });
         } else {
-            insights.push({ 
-                icon: '⚠️', 
-                severity: 'warning', 
-                message: `⚠️ 0 डिस्पैच / शून्य उठाओ: ${dateContext} ${zeroDispatchSectors.length} सेक्टरों में कोई डिस्पैच दर्ज नहीं हुआ` 
+            insights.push({
+                icon: '⚠️',
+                severity: 'warning',
+                message: `⚠️ 0 डिस्पैच / शून्य उठाओ: ${dateContext} ${zeroDispatchSectors.length} सेक्टरों में कोई डिस्पैच दर्ज नहीं हुआ`
             });
         }
     }
@@ -1045,7 +1323,7 @@ function computeNFSADaterangeAnalytics(processedResult, fromDate, toDate, allotm
                 }
             });
         }
-        
+
         // Use mapping if available
         const mAllot = (allotmentMapping && allotmentMapping[name]) ? parseFloat(allotmentMapping[name]) : parseFloat(s.monthlyAllocation || 0);
         const disp = parseFloat(s.dispatch || 0);
@@ -1082,10 +1360,10 @@ function computeNFSADaterangeAnalytics(processedResult, fromDate, toDate, allotm
             activeSectors: activeSectorsCount,
             totalSectors: basePool.length
         },
-        progressMatrix, 
+        progressMatrix,
         allSectors: progressMatrix,
-        topTransporters: topPerformers, 
-        bottomTransporters: bottomPerformers, 
+        topTransporters: topPerformers,
+        bottomTransporters: bottomPerformers,
         needsAttention: bottomPerformers, // Mirror for frontend robustness
         activeShopsDetails: {
             full: fullShopsList,
@@ -1103,6 +1381,11 @@ app.post('/api/generate-nfsa-daterange-report', async (req, res) => {
     if (!valMY.valid) return res.status(400).json({ error: valMY.error });
     const valDR = validateDateRange(fromDate, toDate);
     if (!valDR.valid) return res.status(400).json({ error: valDR.error });
+    if (!process.env.SCM_USERNAME || !process.env.SCM_PASSWORD) {
+        return res.status(400).json({
+            error: 'SCM credentials are not configured. Set SCM_USERNAME and SCM_PASSWORD in environment/.env.'
+        });
+    }
 
     console.log(`\n⚡ [DATE-RANGE] Generation Request: ${fromDate} to ${toDate}`);
     const requestId = Date.now().toString();
@@ -1207,7 +1490,7 @@ app.post('/api/generate-nfsa-daterange-report', async (req, res) => {
                     ...activeRequests.get(requestId), status: 'complete', progress: 100,
                     generationTime: ((Date.now() - startTime) / 1000).toFixed(1),
                     analytics: { ...daterangeAnalytics, isDateRange: true },
-                    report: { id: reportId, filename: reportFile.filename, downloadUrl: `reports/${reportFile.filename}` }
+                    report: { id: reportId, filename: reportFile.filename, downloadUrl: `/reports/${encodeURIComponent(reportFile.filename)}` }
                 });
 
                 console.log('✅ Date range report complete!');
@@ -1217,7 +1500,7 @@ app.post('/api/generate-nfsa-daterange-report', async (req, res) => {
             } finally {
                 activeScrapers.delete(requestId);
                 if (isBrowserInitialized) {
-                    await scraper.close().catch(() => {});
+                    await scraper.close().catch(() => { });
                 }
                 clearTimeout(watchdog);
             }
@@ -1256,7 +1539,7 @@ app.post(['/api/captcha/submit', '/captcha/submit'], async (req, res) => {
         }
 
         console.log(`📨 [API] Received manual CAPTCHA submission for request ${requestId}: "${captchaCode}"`);
-        
+
         // Update request status to processing
         const currentReq = activeRequests.get(requestId);
         if (currentReq) {
@@ -1292,7 +1575,7 @@ app.post(['/api/captcha/refresh', '/captcha/refresh'], async (req, res) => {
 
         console.log(`🔄 [API] Refreshing CAPTCHA for request ${requestId}...`);
         const newImg = await scraper.pendingCaptchaResolver.refresh();
-        
+
         const currentReq = activeRequests.get(requestId);
         if (currentReq && newImg) {
             activeRequests.set(requestId, {
@@ -1345,7 +1628,7 @@ app.get('/api/reports/stats', async (req, res) => {
         res.set('Cache-Control', 'no-store, no-cache, must-revalidate, proxy-revalidate');
         const now = new Date();
         const startOfMonth = new Date(now.getFullYear(), now.getMonth(), 1).toISOString();
-        
+
         db.db.get(`
             SELECT 
                 COUNT(*) as total,
@@ -1356,7 +1639,7 @@ app.get('/api/reports/stats', async (req, res) => {
             if (err) {
                 return res.status(500).json({ error: 'Database error', message: err.message });
             }
-            res.json({ 
+            res.json({
                 total: row ? row.total : 0,
                 thisMonth: row ? (row.thisMonth || 0) : 0,
                 lastGenerated: row ? row.lastGenerated : null
@@ -1388,7 +1671,7 @@ app.get('/api/reports/insights/:scheme', async (req, res) => {
             if (err) {
                 return res.status(500).json({ error: 'Database error', message: err.message });
             }
-            
+
             const insightsHistory = (rows || []).map(r => ({
                 id: r.id,
                 month: r.month,
@@ -1396,7 +1679,7 @@ app.get('/api/reports/insights/:scheme', async (req, res) => {
                 data: JSON.parse(r.insights),
                 generated_at: r.generated_at
             }));
-            
+
             res.json(insightsHistory);
         });
     } catch (error) {
@@ -1452,7 +1735,7 @@ function extractDateRangeDates(report, rawData = null) {
 app.post('/api/generate-pdf/:id', async (req, res) => {
     if (!checkConcurrencyLimit(res)) return;
     const pdfJobId = `pdf_${Date.now()}`;
-    activeScrapers.set(pdfJobId, { type: 'pdf', close: async () => {} });
+    activeScrapers.set(pdfJobId, { type: 'pdf', close: async () => { } });
 
     try {
         const report = await db.getReport(req.params.id);
@@ -1489,9 +1772,13 @@ app.post('/api/generate-pdf/:id', async (req, res) => {
             pdfFile = await pdfGenerator.generateReport(processedData, report.month, report.year);
         }
 
+        if (!pdfFile || !pdfFile.filename) {
+            throw new Error('PDF generator completed without producing a valid output file.');
+        }
+
         res.json({
             success: true,
-            pdfUrl: `reports/${pdfFile.filename}`,
+            pdfUrl: `/reports/${encodeURIComponent(pdfFile.filename)}`,
             filename: pdfFile.filename
         });
     } catch (error) {
@@ -1499,7 +1786,8 @@ app.post('/api/generate-pdf/:id', async (req, res) => {
         console.error(error.stack);
         res.status(500).json({
             error: 'Failed to generate PDF',
-            message: error.message
+            message: error.message || 'Unknown PDF generation error',
+            details: error.stack ? error.stack.split('\n')[0] : ''
         });
     } finally {
         activeScrapers.delete(pdfJobId);
@@ -1509,35 +1797,35 @@ app.post('/api/generate-pdf/:id', async (req, res) => {
 // Translation helper for date-range analytical insights
 function translateInsightMessage(msg) {
     if (!msg) return msg;
-    
+
     // Replace date contexts
     msg = msg.replace(/\bduring this period\b/gi, 'इस अवधि के दौरान');
     msg = msg.replace(/\bon (\d{2}\/\d{2}\/\d{4}) to (\d{2}\/\d{2}\/\d{4}) \((\d+)\s+days\)/gi, 'दिनांक $1 से $2 ($3 दिन) के दौरान');
     msg = msg.replace(/\bon (\d{2}\/\d{2}\/\d{4})\b/gi, 'दिनांक $1 को');
-    
+
     // 1. Total commodities dispatched
     const totalMatch = msg.match(/(\d+\.?\d*)\s*Qt total commodities dispatched across the district (.*)\./i);
     if (totalMatch) {
         return `${totalMatch[2]} जिले भर में कुल ${totalMatch[1]} क्विंटल सामग्री प्रेषित (dispatched) की गई।`;
     }
-    
+
     // 2. Sectors recorded dispatch activity
     const sectorMatch = msg.match(/(\d+)\s*sectors recorded dispatch activity (.*)\./i);
     if (sectorMatch) {
         return `${sectorMatch[2]} कुल ${sectorMatch[1]} सेक्टरों में डिस्पैच गतिविधि दर्ज की गई।`;
     }
-    
+
     // 3. Progress measured
     if (msg.includes('Progress is being measured against existing Monthly Allotment targets')) {
         return 'प्रगति की गणना डेटाबेस में उपलब्ध मासिक आवंटन लक्ष्यों के आधार पर की जा रही है।';
     }
-    
+
     // 4. Zero dispatch transporters
     const zeroMatch = msg.match(/Zero dispatch recorded for transporters (.*?):\s*(.*)/i);
     if (zeroMatch) {
         return `${zeroMatch[1]} निम्नलिखित परिवहनकर्ताओं के लिए शून्य उठाओ दर्ज किया गया: ${zeroMatch[2]}`;
     }
-    
+
     return msg;
 }
 
@@ -1605,7 +1893,7 @@ app.get('/api/reports/:id/analytics', async (req, res) => {
     try {
         const report = await db.getReport(req.params.id);
         if (!report) return res.status(404).json({ error: 'Report not found' });
-        
+
         let insights = report.insights;
         if (typeof insights === 'string') {
             insights = JSON.parse(insights);
@@ -1625,7 +1913,7 @@ app.get('/api/reports/:id/analytics', async (req, res) => {
                 console.error('Error re-evaluating daterange insights for messenger:', e);
             }
         }
-        
+
         // Ensure format is what Messenger expects (has topPerformers, bottomPerformers, metrics)
         res.json(insights || {});
     } catch (error) {
@@ -1638,7 +1926,7 @@ app.get('/api/reports/:id/advanced-analytics/excel', async (req, res) => {
     try {
         const report = await db.getReport(req.params.id);
         if (!report) return res.status(404).json({ error: 'Report not found' });
-        
+
         if ((report.scheme || 'nfsa') !== 'nfsa') {
             return res.status(400).json({ error: 'Advanced Analytics is currently available only for NFSA Monthly reports.' });
         }
@@ -1664,7 +1952,7 @@ app.get('/api/reports/:id/advanced-analytics/pdf', async (req, res) => {
     try {
         const report = await db.getReport(req.params.id);
         if (!report) return res.status(404).json({ error: 'Report not found' });
-        
+
         if ((report.scheme || 'nfsa') !== 'nfsa') {
             return res.status(400).json({ error: 'Advanced Analytics is currently available only for NFSA Monthly reports.' });
         }
@@ -1688,7 +1976,7 @@ app.get('/api/reports/:id/advanced-analytics/html', async (req, res) => {
     try {
         const report = await db.getReport(req.params.id);
         if (!report) return res.status(404).json({ error: 'Report not found' });
-        
+
         if ((report.scheme || 'nfsa') !== 'nfsa') {
             return res.status(400).send('<h3>Advanced Analytics is currently available only for NFSA Monthly reports.</h3>');
         }
@@ -1701,7 +1989,8 @@ app.get('/api/reports/:id/advanced-analytics/html', async (req, res) => {
         res.send(html);
     } catch (error) {
         console.error('❌ Advanced Analytics HTML Generation Error:', error.message);
-        res.status(500).send(`<h3>Failed to generate Advanced Analytics HTML Preview: ${error.message}</h3>`);
+        const safeMsg = process.env.NODE_ENV === 'production' ? 'Unexpected error generating preview' : escapeHtml(error.message);
+        res.status(500).send(`<h3>Failed to generate Advanced Analytics HTML Preview: ${safeMsg}</h3>`);
     }
 });
 
@@ -1713,10 +2002,10 @@ app.get('/api/reports/:id/balances/filters', async (req, res) => {
         if (!report.raw_data) {
             return res.json({ transporters: [], depots: [] });
         }
-        
+
         const rawData = JSON.parse(report.raw_data);
         const scheme = report.scheme || 'nfsa';
-        
+
         let processedResult;
         if (scheme === 'nfsa') {
             processedResult = dataProcessor.processData(rawData);
@@ -1729,13 +2018,13 @@ app.get('/api/reports/:id/balances/filters', async (req, res) => {
         } else {
             return res.status(400).json({ error: 'Unsupported scheme' });
         }
-        
+
         // Extract unique transporter names
         const transportersSet = new Set();
         processedResult.sectors.forEach(s => {
             if (s.transporter) transportersSet.add(s.transporter.trim());
         });
-        
+
         // Extract unique depot/issue point names
         const depotsSet = new Set();
         processedResult.sectors.forEach(s => {
@@ -1743,7 +2032,7 @@ app.get('/api/reports/:id/balances/filters', async (req, res) => {
                 if (shop.issuePoint) depotsSet.add(shop.issuePoint.trim());
             });
         });
-        
+
         res.json({
             transporters: Array.from(transportersSet).sort(),
             depots: Array.from(depotsSet).sort()
@@ -1762,10 +2051,10 @@ app.get('/api/reports/:id/balances/excel', async (req, res) => {
         if (!report.raw_data) {
             return res.status(400).json({ error: 'Raw data missing', message: 'दुकानवार उठाव शेष विवरण इस ऐतिहासिक रिपोर्ट के लिए अनुपलब्ध है।' });
         }
-        
+
         const rawData = JSON.parse(report.raw_data);
         const scheme = report.scheme || 'nfsa';
-        
+
         let processedResult;
         if (scheme === 'nfsa') {
             processedResult = dataProcessor.processData(rawData);
@@ -1778,7 +2067,7 @@ app.get('/api/reports/:id/balances/excel', async (req, res) => {
         } else {
             return res.status(400).json({ error: 'Unsupported scheme for balances report' });
         }
-        
+
         const { type, value } = req.query;
         await balancesReportGenerator.generateExcel(report, processedResult, res, { type, value });
     } catch (error) {
@@ -1795,10 +2084,10 @@ app.get('/api/reports/:id/balances/pdf', async (req, res) => {
         if (!report.raw_data) {
             return res.status(400).json({ error: 'Raw data missing', message: 'दुकानवार उठाव शेष विवरण इस ऐतिहासिक रिपोर्ट के लिए अनुपलब्ध है।' });
         }
-        
+
         const rawData = JSON.parse(report.raw_data);
         const scheme = report.scheme || 'nfsa';
-        
+
         let processedResult;
         if (scheme === 'nfsa') {
             processedResult = dataProcessor.processData(rawData);
@@ -1811,7 +2100,7 @@ app.get('/api/reports/:id/balances/pdf', async (req, res) => {
         } else {
             return res.status(400).json({ error: 'Unsupported scheme for balances report' });
         }
-        
+
         const { type, value } = req.query;
         await balancesReportGenerator.generatePdf(report, processedResult, res, { type, value });
     } catch (error) {
@@ -1828,10 +2117,10 @@ app.get('/api/reports/:id/balances/html', async (req, res) => {
         if (!report.raw_data) {
             return res.status(400).json({ error: 'Raw data missing', message: 'दुकानवार उठाव शेष विवरण इस ऐतिहासिक रिपोर्ट के लिए अनुपलब्ध है।' });
         }
-        
+
         const rawData = JSON.parse(report.raw_data);
         const scheme = report.scheme || 'nfsa';
-        
+
         let processedResult;
         if (scheme === 'nfsa') {
             processedResult = dataProcessor.processData(rawData);
@@ -1844,12 +2133,12 @@ app.get('/api/reports/:id/balances/html', async (req, res) => {
         } else {
             return res.status(400).json({ error: 'Unsupported scheme for balances report' });
         }
-        
+
         const { type, value } = req.query;
         const commodities = balancesReportGenerator.getCommodities(scheme);
         const schemeLabel = balancesReportGenerator.getSchemeLabelHindi(scheme);
         const monthHindi = balancesReportGenerator.getMonthNameHindi(report.month);
-        
+
         const html = balancesReportGenerator.generatePdfHtml(
             `दुकानवार उठाव हेतु शेष रिपोर्ट`,
             schemeLabel,
@@ -1859,7 +2148,7 @@ app.get('/api/reports/:id/balances/html', async (req, res) => {
             commodities,
             { type, value }
         );
-        
+
         res.send(html);
     } catch (error) {
         console.error('Error generating balances HTML:', error);
@@ -1873,20 +2162,20 @@ app.get('/api/reports/:id/balances/defaulters', async (req, res) => {
     try {
         const report = await db.getReport(req.params.id);
         if (!report || !report.raw_data) return res.status(404).json({ error: 'Report or data not found' });
-        
+
         const rawData = JSON.parse(report.raw_data);
         const scheme = report.scheme || 'nfsa';
-        
+
         let processedResult;
         if (scheme === 'nfsa') processedResult = dataProcessor.processData(rawData);
         else if (scheme === 'mdm') processedResult = mdmDataProcessor.processData(rawData);
         else if (scheme === 'icds') processedResult = icdsDataProcessor.processData(rawData);
         else if (scheme === 'welfare') processedResult = welfareDataProcessor.processData(rawData);
         else return res.status(400).json({ error: 'Unsupported scheme' });
-        
+
         const { type, value } = req.query;
         const defaulters = balancesReportGenerator.extractDefaulters(processedResult, scheme, { type, value });
-        
+
         res.json(defaulters);
     } catch (error) {
         console.error('Error fetching defaulters:', error);
@@ -2006,14 +2295,14 @@ app.post('/api/terminate-report', async (req, res) => {
     if (!requestId) return res.status(400).json({ error: 'Request ID is required' });
 
     console.log(`🛑 Termination requested for: ${requestId}`);
-    
+
     try {
         const scraper = activeScrapers.get(requestId);
         if (scraper) {
             await scraper.close().catch(e => console.error('Error closing scraper:', e));
             activeScrapers.delete(requestId);
         }
-        
+
         activeRequests.delete(requestId);
         res.json({ success: true, message: 'Report generation terminated' });
     } catch (error) {
@@ -2023,7 +2312,7 @@ app.post('/api/terminate-report', async (req, res) => {
 });
 
 // Delete report
-app.delete('/api/reports/:id', async (req, res) => {
+app.delete('/api/reports/:id', requireAdmin, async (req, res) => {
     try {
         const id = req.params.id;
         const report = await db.getReport(id);
@@ -2060,7 +2349,7 @@ app.delete('/api/reports/:id', async (req, res) => {
         try {
             const reportsDir = path.join(__dirname, 'reports');
             if (fs.existsSync(reportsDir) && report.month && report.year) {
-                const monthNames = ['January','February','March','April','May','June','July','August','September','October','November','December'];
+                const monthNames = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
                 const monthStr = monthNames[report.month - 1];
                 const files = await fs.promises.readdir(reportsDir);
                 for (const f of files) {
@@ -2068,7 +2357,7 @@ app.delete('/api/reports/:id', async (req, res) => {
                     const schemePrefix = (report.scheme || 'nfsa').toLowerCase();
                     if (lowerF.endsWith('.pdf') && lowerF.includes(schemePrefix) && lowerF.includes(String(report.year)) && (monthStr && lowerF.includes(monthStr.toLowerCase()))) {
                         const fullPath = path.join(reportsDir, f);
-                        await fs.promises.unlink(fullPath).catch(() => {});
+                        await fs.promises.unlink(fullPath).catch(() => { });
                         console.log(`🗑️ Cleaned up matching generated PDF: ${f}`);
                     }
                 }
@@ -2191,12 +2480,12 @@ function computeMDMAnalytics(processedResult) {
         insights.push({ icon: '📋', severity: 'info', message: `${pendingSectors.length} of ${activeSectors.length} sectors have pending dispatch.` });
     }
 
-    // Matrix for sector progress table
-    const matrix = activeSectors.map(s => ({
+    // Matrix for sector progress table (include all sectors, including 0-allotment)
+    const matrix = sectors.map(s => ({
         name: s.sectorName,
         block: s.block,
         transporter: s.transporter,
-        mobile: s.mobile,
+        mobile: s.mobileNumber || s.mobile || '',
         shops: s.mdmShopCount,
         wheatAllotted: s.wheatAllotted,
         wheatDispatched: s.wheatDispatched,
@@ -2362,7 +2651,7 @@ app.post('/api/generate-mdm-report', async (req, res) => {
                     report: {
                         id: reportId,
                         filename: reportFile.filename,
-                        downloadUrl: `reports/${reportFile.filename}`,
+                        downloadUrl: `/reports/${encodeURIComponent(reportFile.filename)}`,
                         month: month,
                         year: year
                     }
@@ -2467,9 +2756,9 @@ function computeICDSAnalytics(processedResult) {
             shops: s.icdsShops || []
         }));
 
-    // Matrix
-    const matrix = activeSectors.map(s => ({
-        name: s.sectorName, block: s.block, transporter: s.transporter, mobile: s.mobile, shops: s.icdsShopCount,
+    // Matrix (include all sectors, including 0-allotment)
+    const matrix = sectors.map(s => ({
+        name: s.sectorName, block: s.block, transporter: s.transporter, mobile: s.mobileNumber || s.mobile || '', shops: s.icdsShopCount,
         wheatAllotted: s.wheatAllotted, wheatDispatched: s.wheatDispatched, wheatReceived: s.wheatReceived,
         wheatDispatchPct: cap(s.wheatDispatchPct), wheatReceiptPct: cap(s.wheatReceiptPct),
         riceAllotted: s.riceAllotted, riceDispatched: s.riceDispatched, riceReceived: s.riceReceived,
@@ -2630,7 +2919,7 @@ app.post('/api/generate-icds-report', async (req, res) => {
                     report: {
                         id: reportId,
                         filename: reportFile.filename,
-                        downloadUrl: `reports/${reportFile.filename}`,
+                        downloadUrl: `/reports/${encodeURIComponent(reportFile.filename)}`,
                         month: month,
                         year: year
                     }
@@ -2734,9 +3023,9 @@ function computeWelfareAnalytics(processedResult) {
             shops: s.welfareShops || []
         }));
 
-    // Matrix
-    const matrix = activeSectors.map(s => ({
-        name: s.sectorName, block: s.block, transporter: s.transporter, mobile: s.mobile, shops: s.welfareShopCount,
+    // Matrix (include all sectors, including 0-allotment)
+    const matrix = sectors.map(s => ({
+        name: s.sectorName, block: s.block, transporter: s.transporter, mobile: s.mobileNumber || s.mobile || '', shops: s.welfareShopCount,
         wheatAllotted: s.wheatAllotted, wheatDispatched: s.wheatDispatched, wheatReceived: s.wheatReceived,
         wheatDispatchPct: cap(s.wheatDispatchPct), wheatReceiptPct: cap(s.wheatReceiptPct),
         riceAllotted: s.riceAllotted, riceDispatched: s.riceDispatched, riceReceived: s.riceReceived,
@@ -2895,7 +3184,7 @@ app.post('/api/generate-welfare-report', async (req, res) => {
                     report: {
                         id: reportId,
                         filename: reportFile.filename,
-                        downloadUrl: `reports/${reportFile.filename}`,
+                        downloadUrl: `/reports/${encodeURIComponent(reportFile.filename)}`,
                         month: month,
                         year: year
                     }
@@ -2980,26 +3269,27 @@ const DEFAULT_BETUL_STOCK_SHEET_URL = 'https://docs.google.com/spreadsheets/d/13
 
 app.post(['/api/stock-position/fetch-sheet', '/stock-position/fetch-sheet'], async (req, res) => {
     try {
-        let sheetUrl = (req.body && req.body.sheetUrl) ? req.body.sheetUrl.trim() : '';
+        let sheetUrl = (req.body && req.body.sheetUrl) ? String(req.body.sheetUrl).trim() : '';
         if (!sheetUrl) {
             sheetUrl = DEFAULT_BETUL_STOCK_SHEET_URL;
         }
 
-        let sheetId = sheetUrl;
-        const match = sheetUrl.match(/\/spreadsheets\/d\/([a-zA-Z0-9-_]+)/);
-        if (match && match[1]) {
-            sheetId = match[1];
+        const sheetId = extractGoogleSheetId(sheetUrl);
+        if (!sheetId) {
+            return res.status(400).json({
+                error: 'Invalid Google Sheet URL or Spreadsheet ID. Please provide a valid https://docs.google.com/spreadsheets/d/... URL or Spreadsheet ID.'
+            });
         }
 
         // STRICTLY target View_LiveRollup tab only as requested
         const sheetParam = 'sheet=View_LiveRollup';
 
         const csvUrl = `https://docs.google.com/spreadsheets/d/${sheetId}/gviz/tq?tqx=out:csv&headers=3&${sheetParam}`;
-        
+
         const response = await fetch(csvUrl);
         if (!response.ok) {
-            return res.status(400).json({ 
-                error: `Failed to fetch Google Sheet (${response.status} ${response.statusText}). Please verify the sheet permissions are set to "Anyone with the link can view".` 
+            return res.status(400).json({
+                error: `Failed to fetch Google Sheet (${response.status} ${response.statusText}). Please verify the sheet permissions are set to "Anyone with the link can view".`
             });
         }
 
@@ -3134,7 +3424,7 @@ app.get(['/api/stock-position/snapshot-history', '/stock-position/snapshot-histo
             healthScore: r.health_score,
             healthLabel: r.health_label,
             districtTotalQt: r.district_total_qt,
-            icData: typeof r.ic_data === 'string' ? (() => { try { return JSON.parse(r.ic_data); } catch(e) { return []; } })() : r.ic_data
+            icData: typeof r.ic_data === 'string' ? (() => { try { return JSON.parse(r.ic_data); } catch (e) { return []; } })() : r.ic_data
         }));
 
         res.json({
@@ -3159,13 +3449,13 @@ app.get(['/api/stock-position/snapshot-history', '/stock-position/snapshot-histo
 
 app.get(['/api/stock-position/shortfall', '/stock-position/shortfall'], async (req, res) => {
     try {
-        const MONTH_NAMES = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
+        const MONTH_NAMES = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 
         // Helper: normalize and extract canonical Hindi IC name from any sector/block string
         function sectorToIC(name) {
             if (!name) return '';
             let clean = name.toString().split('(')[0].split(' सेक्टर')[0].split(' क्र')[0].split('-')[0].trim().toUpperCase();
-            
+
             if (clean.includes('BETUL') || clean.includes('बैतूल') || clean.includes('बैतुल')) return 'बैतूल';
             if (clean.includes('SHAHPUR') || clean.includes('शाहपुर')) return 'शाहपुर';
             if (clean.includes('AMLA') || clean.includes('आमला')) return 'आमला';
@@ -3176,7 +3466,7 @@ app.get(['/api/stock-position/shortfall', '/stock-position/shortfall'], async (r
             if (clean.includes('BHAINS') || clean.includes('भैंस') || clean.includes('भैस')) return 'भैंसदेही';
             if (clean.includes('CHICHOLI') || clean.includes('चिचोली')) return 'भीमपुर';
             if (clean.includes('BHIMPUR') || clean.includes('भीमपुर')) return 'भीमपुर';
-            
+
             return clean;
         }
 
@@ -3217,9 +3507,9 @@ app.get(['/api/stock-position/shortfall', '/stock-position/shortfall'], async (r
             (ins.matrix || []).forEach(r => {
                 const ic = sectorToIC(r.block || r.name);
                 if (!ic) return;
-                if (!data[ic]) data[ic] = { 
+                if (!data[ic]) data[ic] = {
                     wheat: 0, rice: 0, fSalt: 0,
-                    allocWheat: 0, allocRice: 0, allocFSalt: 0 
+                    allocWheat: 0, allocRice: 0, allocFSalt: 0
                 };
 
                 const wAlloc = r.wheatAllotted || 0;
@@ -3232,11 +3522,11 @@ app.get(['/api/stock-position/shortfall', '/stock-position/shortfall'], async (r
 
                 // Quantity Left for Dispatch = Allotted - Dispatched
                 data[ic].wheat += Math.max(0, wAlloc - wDisp);
-                data[ic].rice  += Math.max(0, rAlloc - rDisp);
+                data[ic].rice += Math.max(0, rAlloc - rDisp);
                 data[ic].fSalt += Math.max(0, sAlloc - sDisp);
 
                 data[ic].allocWheat += wAlloc;
-                data[ic].allocRice  += rAlloc;
+                data[ic].allocRice += rAlloc;
                 data[ic].allocFSalt += sAlloc;
             });
             const meta = { month: row.month, year: row.year, label: MONTH_NAMES[(row.month - 1) % 12] + ' ' + row.year };
@@ -3256,28 +3546,28 @@ app.get(['/api/stock-position/shortfall', '/stock-position/shortfall'], async (r
                         const ic = sectorToIC(item.issuePoint || item.sectorName || item.sector || '');
                         if (!ic) return;
                         if (!nfsaIC[ic]) nfsaIC[ic] = { wheat: 0, rice: 0, fSalt: 0, allocWheat: 0, allocRice: 0, allocFSalt: 0 };
-                        
+
                         const c = item.commodities || {};
                         const dc = item.dispatchCommodities || {};
-                        
+
                         const wAlloc = (c.wheat || 0);
                         const rAlloc = (c.rice || 0) + (c.fortifiedRice || 0);
                         const sAlloc = (c.fSalt || c.salt || 0);
-                        
+
                         const wDisp = (dc.wheat || 0);
                         const rDisp = (dc.rice || 0) + (dc.fortifiedRice || 0);
                         const sDisp = (dc.fSalt || dc.salt || 0);
-                        
+
                         // Quantity Left for Dispatch = Allotted - Dispatched
                         nfsaIC[ic].wheat += Math.max(0, wAlloc - wDisp);
-                        nfsaIC[ic].rice  += Math.max(0, rAlloc - rDisp);
+                        nfsaIC[ic].rice += Math.max(0, rAlloc - rDisp);
                         nfsaIC[ic].fSalt += Math.max(0, sAlloc - sDisp);
 
                         nfsaIC[ic].allocWheat += wAlloc;
-                        nfsaIC[ic].allocRice  += rAlloc;
+                        nfsaIC[ic].allocRice += rAlloc;
                         nfsaIC[ic].allocFSalt += sAlloc;
                     });
-                } catch(e) {
+                } catch (e) {
                     console.error('Error parsing NFSA raw_data:', e);
                 }
             } else {
@@ -3289,15 +3579,15 @@ app.get(['/api/stock-position/shortfall', '/stock-position/shortfall'], async (r
                         if (!nfsaIC[ic]) nfsaIC[ic] = { wheat: 0, rice: 0, fSalt: 0, allocWheat: 0, allocRice: 0, allocFSalt: 0 };
                         const c = shop.commodities || {};
                         nfsaIC[ic].wheat += (c.wheat || 0);
-                        nfsaIC[ic].rice  += (c.rice || 0) + (c.fortifiedRice || 0);
+                        nfsaIC[ic].rice += (c.rice || 0) + (c.fortifiedRice || 0);
                         nfsaIC[ic].fSalt += (c.fSalt || c.fsalt || 0);
                     });
                 }
             }
         }
 
-        const mdmResult     = aggregateMatrixCommodities(mdmRow);
-        const icdsResult    = aggregateMatrixCommodities(icdsRow);
+        const mdmResult = aggregateMatrixCommodities(mdmRow);
+        const icdsResult = aggregateMatrixCommodities(icdsRow);
         const welfareResult = aggregateMatrixCommodities(welfareRow);
 
         const standard9ICs = ['बैतूल', 'भीमपुर', 'शाहपुर', 'घोड़ाडोंगरी', 'मुलताई', 'प्रभातपट्टन', 'आमला', 'आठनेर', 'भैंसदेही'];
@@ -3313,31 +3603,31 @@ app.get(['/api/stock-position/shortfall', '/stock-position/shortfall'], async (r
 
         const issueCenters = [];
         allICs.forEach(ic => {
-            const nfsa    = nfsaIC[ic]             || { wheat: 0, rice: 0, fSalt: 0, allocWheat: 0, allocRice: 0, allocFSalt: 0 };
-            const mdm     = mdmResult.data[ic]     || { wheat: 0, rice: 0, fSalt: 0, allocWheat: 0, allocRice: 0, allocFSalt: 0 };
-            const icds    = icdsResult.data[ic]    || { wheat: 0, rice: 0, fSalt: 0, allocWheat: 0, allocRice: 0, allocFSalt: 0 };
+            const nfsa = nfsaIC[ic] || { wheat: 0, rice: 0, fSalt: 0, allocWheat: 0, allocRice: 0, allocFSalt: 0 };
+            const mdm = mdmResult.data[ic] || { wheat: 0, rice: 0, fSalt: 0, allocWheat: 0, allocRice: 0, allocFSalt: 0 };
+            const icds = icdsResult.data[ic] || { wheat: 0, rice: 0, fSalt: 0, allocWheat: 0, allocRice: 0, allocFSalt: 0 };
             const welfare = welfareResult.data[ic] || { wheat: 0, rice: 0, fSalt: 0, allocWheat: 0, allocRice: 0, allocFSalt: 0 };
 
             // Total Quantity Left for Dispatch across all schemes (Balance)
             const totalLeft = {
                 wheat: +(nfsa.wheat + mdm.wheat + icds.wheat + welfare.wheat).toFixed(2),
-                rice:  +(nfsa.rice  + mdm.rice  + icds.rice  + welfare.rice).toFixed(2),
+                rice: +(nfsa.rice + mdm.rice + icds.rice + welfare.rice).toFixed(2),
                 fSalt: +(nfsa.fSalt + mdm.fSalt + icds.fSalt + welfare.fSalt).toFixed(2),
             };
 
             // Total Allocation across all schemes
             const totalAlloc = {
                 wheat: +(nfsa.allocWheat + mdm.allocWheat + icds.allocWheat + welfare.allocWheat).toFixed(2),
-                rice:  +(nfsa.allocRice  + mdm.allocRice  + icds.allocRice  + welfare.allocRice).toFixed(2),
+                rice: +(nfsa.allocRice + mdm.allocRice + icds.allocRice + welfare.allocRice).toFixed(2),
                 fSalt: +(nfsa.allocFSalt + mdm.allocFSalt + icds.allocFSalt + welfare.allocFSalt).toFixed(2),
             };
 
             issueCenters.push({
                 ic,
                 schemes: {
-                    nfsa:    { wheat: +nfsa.wheat.toFixed(2),    rice: +nfsa.rice.toFixed(2),    fSalt: +nfsa.fSalt.toFixed(2),    allocWheat: +nfsa.allocWheat.toFixed(2), allocRice: +nfsa.allocRice.toFixed(2), allocFSalt: +nfsa.allocFSalt.toFixed(2) },
-                    mdm:     { wheat: +mdm.wheat.toFixed(2),     rice: +mdm.rice.toFixed(2),     fSalt: +mdm.fSalt.toFixed(2),     allocWheat: +mdm.allocWheat.toFixed(2), allocRice: +mdm.allocRice.toFixed(2), allocFSalt: +mdm.allocFSalt.toFixed(2) },
-                    icds:    { wheat: +icds.wheat.toFixed(2),    rice: +icds.rice.toFixed(2),    fSalt: +icds.fSalt.toFixed(2),    allocWheat: +icds.allocWheat.toFixed(2), allocRice: +icds.allocRice.toFixed(2), allocFSalt: +icds.allocFSalt.toFixed(2) },
+                    nfsa: { wheat: +nfsa.wheat.toFixed(2), rice: +nfsa.rice.toFixed(2), fSalt: +nfsa.fSalt.toFixed(2), allocWheat: +nfsa.allocWheat.toFixed(2), allocRice: +nfsa.allocRice.toFixed(2), allocFSalt: +nfsa.allocFSalt.toFixed(2) },
+                    mdm: { wheat: +mdm.wheat.toFixed(2), rice: +mdm.rice.toFixed(2), fSalt: +mdm.fSalt.toFixed(2), allocWheat: +mdm.allocWheat.toFixed(2), allocRice: +mdm.allocRice.toFixed(2), allocFSalt: +mdm.allocFSalt.toFixed(2) },
+                    icds: { wheat: +icds.wheat.toFixed(2), rice: +icds.rice.toFixed(2), fSalt: +icds.fSalt.toFixed(2), allocWheat: +icds.allocWheat.toFixed(2), allocRice: +icds.allocRice.toFixed(2), allocFSalt: +icds.allocFSalt.toFixed(2) },
                     welfare: { wheat: +welfare.wheat.toFixed(2), rice: +welfare.rice.toFixed(2), fSalt: +welfare.fSalt.toFixed(2), allocWheat: +welfare.allocWheat.toFixed(2), allocRice: +welfare.allocRice.toFixed(2), allocFSalt: +welfare.allocFSalt.toFixed(2) },
                 },
                 totalLeft,
@@ -3353,9 +3643,9 @@ app.get(['/api/stock-position/shortfall', '/stock-position/shortfall'], async (r
         res.json({
             success: true,
             meta: {
-                nfsa:    nfsaMeta,
-                mdm:     mdmResult.meta,
-                icds:    icdsResult.meta,
+                nfsa: nfsaMeta,
+                mdm: mdmResult.meta,
+                icds: icdsResult.meta,
                 welfare: welfareResult.meta,
             },
             issueCenters,
@@ -3373,10 +3663,32 @@ app.get(['/api/stock-position/shortfall', '/stock-position/shortfall'], async (r
  * emails (or an array of emails) into a single comma-separated string
  * suitable for nodemailer's `cc`/`to` fields. Returns undefined if empty.
  */
+const SIMPLE_EMAIL_RE = /^[^\s@<>()[\]\\,;:\r\n]+@[^\s@<>()[\]\\,;:\r\n]+\.[^\s@<>()[\]\\,;:\r\n]+$/;
+
+function validateAndNormalizeEmailList(input, fieldName = 'email') {
+    if (input === undefined || input === null || String(input).trim() === '') return '';
+    const str = String(input);
+    if (/[\r\n\0]/.test(str)) {
+        const err = new Error(`Invalid newline or control character in ${fieldName}`);
+        err.statusCode = 400;
+        throw err;
+    }
+    const items = str.split(/[,;]/).map(s => s.trim()).filter(Boolean);
+    for (const item of items) {
+        if (!SIMPLE_EMAIL_RE.test(item)) {
+            const err = new Error(`Invalid email address in ${fieldName}`);
+            err.statusCode = 400;
+            throw err;
+        }
+    }
+    return items.join(', ');
+}
+
 function parseEmailList(input) {
     if (!input) return undefined;
     const raw = Array.isArray(input) ? input.join(',') : String(input);
-    const emails = raw.split(/[,;]/).map(e => e.trim()).filter(Boolean);
+    if (/[\r\n\0]/.test(raw)) return undefined;
+    const emails = raw.split(/[,;]/).map(e => e.trim()).filter(e => e && SIMPLE_EMAIL_RE.test(e));
     return emails.length > 0 ? emails.join(', ') : undefined;
 }
 
@@ -3406,7 +3718,7 @@ app.post('/api/email-report', async (req, res) => {
         }
 
         const attachments = [];
-        
+
         // Add Excel attached if requested
         if (format === 'excel' || format === 'both') {
             if (fs.existsSync(report.filepath)) {
@@ -3424,28 +3736,28 @@ app.post('/api/email-report', async (req, res) => {
             const pdfFilename = report.filename.replace('.xlsx', '.pdf');
             let finalPdfPath = path.join(__dirname, 'reports', pdfFilename);
             let finalPdfFilename = pdfFilename;
-            
+
             // If PDF doesn't exist yet, we must generate it (similar to GET /api/generate-pdf/:id)
             if (!fs.existsSync(finalPdfPath)) {
                 let rData = report.raw_data;
                 if (typeof rData === 'string') {
                     rData = JSON.parse(rData);
                 }
-                
+
                 const repScheme = report.scheme || 'nfsa';
                 let pdfGen;
                 let procData;
                 let pdfResult;
-                
+
                 if (repScheme === 'nfsa_daterange') {
                     pdfGen = new NFSADaterangePdfGenerator();
                     const daterangeProcessor = new NFSADaterangeDataProcessor();
-                    
+
                     const actualRData = rData.rawData || rData;
                     const summaryTotals = rData.summaryTotals || null;
                     const allotmentMapping = rData.allotmentMapping || null;
                     procData = daterangeProcessor.processData(actualRData, summaryTotals, allotmentMapping);
-                    
+
                     const { fromD: actualFromDate, toD: actualToDate } = extractDateRangeDates(report, rData);
                     pdfResult = await pdfGen.generateReport(procData, actualFromDate, actualToDate, report.month, report.year);
                 } else if (repScheme === 'mdm') {
@@ -3465,11 +3777,11 @@ app.post('/api/email-report', async (req, res) => {
                     procData = dataProcessor.processData(rData);
                     pdfResult = await pdfGen.generateReport(procData, report.month, report.year, report.ro_type);
                 }
-                
+
                 finalPdfPath = pdfResult.filepath;
                 finalPdfFilename = pdfResult.filename;
             }
-            
+
             attachments.push({
                 filename: finalPdfFilename,
                 path: finalPdfPath
@@ -3499,7 +3811,7 @@ app.post('/api/email-report', async (req, res) => {
         if (ccList) mailOptions.cc = ccList;
 
         const info = await transporter.sendMail(mailOptions);
-        
+
         // Log it
         if (db.logEmail) {
             await db.logEmail(reportId, emailTo, mailOptions.subject, 'success');
@@ -3510,7 +3822,7 @@ app.post('/api/email-report', async (req, res) => {
     } catch (error) {
         console.error('Error sending email:', error);
         if (db.logEmail && reportId && emailTo) {
-            await db.logEmail(reportId, emailTo, `PDS Report: ID ${reportId}`, 'failed', error.message).catch(()=>console.error('Error logging email error'));
+            await db.logEmail(reportId, emailTo, `PDS Report: ID ${reportId}`, 'failed', error.message).catch(() => console.error('Error logging email error'));
         }
         res.status(500).json({ error: 'Failed to send email', details: error.message });
     }
@@ -3533,7 +3845,7 @@ app.get('/api/email-logs', async (req, res) => {
 /**
  * Clear Email Audit Logs
  */
-app.delete('/api/email-logs', async (req, res) => {
+app.delete('/api/email-logs', requireAdmin, async (req, res) => {
     try {
         await db.clearEmailLogs();
         res.json({ success: true, message: 'Email logs cleared' });
@@ -3613,14 +3925,14 @@ async function runEmailBundleJob({ selectedSchemes, emailTo, cc, format, forceRe
                 try {
                     if (scheme === 'nfsa') {
                         scraper = new SCMScraper();
-                        
+
                         const scmUser = process.env.SCM_USERNAME;
                         const scmPass = process.env.SCM_PASSWORD;
 
                         if (!scmUser || !scmPass) {
                             throw new Error('SCM credentials not found in environment variables (SCM_USERNAME/SCM_PASSWORD).');
                         }
-                        
+
                         await scraper.init(true);
                         // Reduce retries for background email generation to avoid hanging the API request
                         const loginSuccess = await scraper.login(scmUser, scmPass, 1);
@@ -3643,13 +3955,13 @@ async function runEmailBundleJob({ selectedSchemes, emailTo, cc, format, forceRe
                                 if (result && result.status !== 'failed') {
                                     const { rawData, summaryTotals } = result;
                                     const recordCount = rawData ? rawData.length : 0;
-                                    
+
                                     processedCategories.push(roType);
-                                    
+
                                     if (recordCount > 0) {
                                         aggregatedRawData.push(...rawData.map(r => ({ ...r, roType })));
                                     }
-                                    
+
                                     if (summaryTotals) {
                                         ['alloted', 'dispatched', 'received'].forEach(phase => {
                                             ['wheat', 'rice', 'sugar', 'salt', 'fSalt', 'maize', 'fortifiedRice'].forEach(comm => {
@@ -3782,7 +4094,7 @@ async function runEmailBundleJob({ selectedSchemes, emailTo, cc, format, forceRe
                     }
                 } finally {
                     if (scraper && typeof scraper.close === 'function') {
-                        await scraper.close().catch(() => {});
+                        await scraper.close().catch(() => { });
                     }
                 }
             }
@@ -3794,67 +4106,67 @@ async function runEmailBundleJob({ selectedSchemes, emailTo, cc, format, forceRe
             monthsFound.add(month);
             yearsFound.add(year);
 
-                // 3. Attach Excel
-                if (format === 'excel' || format === 'both') {
-                    if (fs.existsSync(report.filepath)) {
-                        attachments.push({ filename: report.filename, path: report.filepath });
-                    }
-                }
-
-                // 4. Attach PDF (Generate if missing or forced)
-                if (format === 'pdf' || format === 'both') {
-                    const pdfFilename = report.filename.replace('.xlsx', '.pdf');
-                    let finalPdfPath = path.join(__dirname, 'reports', pdfFilename);
-                    let finalPdfFilename = pdfFilename;
-
-                    if (!fs.existsSync(finalPdfPath) || forceRefresh) {
-                        try {
-                            if (forceRefresh && fs.existsSync(finalPdfPath)) {
-                                console.log(`🔄 Force-refreshing existing PDF: ${finalPdfFilename}`);
-                            }
-                            let rData = typeof report.raw_data === 'string' ? JSON.parse(report.raw_data) : report.raw_data;
-                            let pdfResult = null;
-
-                            // Determine which PDF generator to use based on scheme
-                            // Note: For NFSA, the default PDFGenerator is used.
-                            if (scheme === 'nfsa_daterange') {
-                                const daterangeProcessor = new NFSADaterangeDataProcessor();
-                                const actualRData = rData.rawData || rData;
-                                const summaryTotals = rData.summaryTotals || null;
-                                const allotmentMapping = rData.allotmentMapping || null;
-                                const procData = daterangeProcessor.processData(actualRData, summaryTotals, allotmentMapping);
-                                
-                                const { fromD: actualFromDate, toD: actualToDate } = extractDateRangeDates(report, rData);
-                                pdfResult = await new NFSADaterangePdfGenerator().generateReport(procData, actualFromDate, actualToDate, report.month, report.year);
-                            } else if (scheme === 'mdm') {
-                                const procData = mdmDataProcessor.processData(rData);
-                                pdfResult = await new MDMPDFGenerator().generateReport(procData, report.month, report.year);
-                            } else if (scheme === 'icds') {
-                                const procData = icdsDataProcessor.processData(rData);
-                                pdfResult = await new ICDSPDFGenerator().generateReport(procData, report.month, report.year);
-                            } else if (scheme === 'welfare') {
-                                const procData = welfareDataProcessor.processData(rData);
-                                pdfResult = await new WelfarePDFGenerator().generateReport(procData, report.month, report.year);
-                            } else { // Default to NFSA/general PDF generator
-                                const procData = dataProcessor.processData(rData);
-                                pdfResult = await new PDFGenerator().generateReport(procData, report.month, report.year, report.ro_type || 'All');
-                            }
-                            
-                            if (pdfResult && pdfResult.filepath) {
-                                finalPdfPath = pdfResult.filepath;
-                                finalPdfFilename = pdfResult.filename;
-                            }
-                        } catch (pdfErr) {
-                            console.error(`❌ PDF conversion failed for ${report.filename}:`, pdfErr);
-                            generationErrors.push(`[${scheme.toUpperCase()} ${month}/${year}] PDF conversion failed: ${pdfErr.message}`);
-                        }
-                    }
-
-                    if (fs.existsSync(finalPdfPath)) {
-                        attachments.push({ filename: finalPdfFilename, path: finalPdfPath });
-                    }
+            // 3. Attach Excel
+            if (format === 'excel' || format === 'both') {
+                if (fs.existsSync(report.filepath)) {
+                    attachments.push({ filename: report.filename, path: report.filepath });
                 }
             }
+
+            // 4. Attach PDF (Generate if missing or forced)
+            if (format === 'pdf' || format === 'both') {
+                const pdfFilename = report.filename.replace('.xlsx', '.pdf');
+                let finalPdfPath = path.join(__dirname, 'reports', pdfFilename);
+                let finalPdfFilename = pdfFilename;
+
+                if (!fs.existsSync(finalPdfPath) || forceRefresh) {
+                    try {
+                        if (forceRefresh && fs.existsSync(finalPdfPath)) {
+                            console.log(`🔄 Force-refreshing existing PDF: ${finalPdfFilename}`);
+                        }
+                        let rData = typeof report.raw_data === 'string' ? JSON.parse(report.raw_data) : report.raw_data;
+                        let pdfResult = null;
+
+                        // Determine which PDF generator to use based on scheme
+                        // Note: For NFSA, the default PDFGenerator is used.
+                        if (scheme === 'nfsa_daterange') {
+                            const daterangeProcessor = new NFSADaterangeDataProcessor();
+                            const actualRData = rData.rawData || rData;
+                            const summaryTotals = rData.summaryTotals || null;
+                            const allotmentMapping = rData.allotmentMapping || null;
+                            const procData = daterangeProcessor.processData(actualRData, summaryTotals, allotmentMapping);
+
+                            const { fromD: actualFromDate, toD: actualToDate } = extractDateRangeDates(report, rData);
+                            pdfResult = await new NFSADaterangePdfGenerator().generateReport(procData, actualFromDate, actualToDate, report.month, report.year);
+                        } else if (scheme === 'mdm') {
+                            const procData = mdmDataProcessor.processData(rData);
+                            pdfResult = await new MDMPDFGenerator().generateReport(procData, report.month, report.year);
+                        } else if (scheme === 'icds') {
+                            const procData = icdsDataProcessor.processData(rData);
+                            pdfResult = await new ICDSPDFGenerator().generateReport(procData, report.month, report.year);
+                        } else if (scheme === 'welfare') {
+                            const procData = welfareDataProcessor.processData(rData);
+                            pdfResult = await new WelfarePDFGenerator().generateReport(procData, report.month, report.year);
+                        } else { // Default to NFSA/general PDF generator
+                            const procData = dataProcessor.processData(rData);
+                            pdfResult = await new PDFGenerator().generateReport(procData, report.month, report.year, report.ro_type || 'All');
+                        }
+
+                        if (pdfResult && pdfResult.filepath) {
+                            finalPdfPath = pdfResult.filepath;
+                            finalPdfFilename = pdfResult.filename;
+                        }
+                    } catch (pdfErr) {
+                        console.error(`❌ PDF conversion failed for ${report.filename}:`, pdfErr);
+                        generationErrors.push(`[${scheme.toUpperCase()} ${month}/${year}] PDF conversion failed: ${pdfErr.message}`);
+                    }
+                }
+
+                if (fs.existsSync(finalPdfPath)) {
+                    attachments.push({ filename: finalPdfFilename, path: finalPdfPath });
+                }
+            }
+        }
 
         if (attachments.length === 0) {
             let errorMsg = 'No reports could be found or generated for the selection.';
@@ -3875,9 +4187,9 @@ async function runEmailBundleJob({ selectedSchemes, emailTo, cc, format, forceRe
         // Dynamic Subject
         const schemeList = Array.from(schemesFound).join(', ');
         const monthNames = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
-        const monthLabel = Array.from(monthsFound).sort((a,b)=>a-b).map(m => monthNames[m-1] || m).join('/');
-        const yearLabel = Array.from(yearsFound).sort((a,b)=>a-b).join('/');
-        const finalSubject = `PDS Reports Bundle: ${schemeList} ${monthLabel ? '('+monthLabel+')' : ''} ${yearLabel}`;
+        const monthLabel = Array.from(monthsFound).sort((a, b) => a - b).map(m => monthNames[m - 1] || m).join('/');
+        const yearLabel = Array.from(yearsFound).sort((a, b) => a - b).join('/');
+        const finalSubject = `PDS Reports Bundle: ${schemeList} ${monthLabel ? '(' + monthLabel + ')' : ''} ${yearLabel}`;
 
         const mailOptions = {
             from: process.env.EMAIL_FROM || '"PDS Report System" <no-reply@example.com>',
@@ -3994,27 +4306,32 @@ function initEmailSchedule() {
  * server restart.
  */
 function updateEnvFile(kvPairs) {
+    const validatedPairs = {};
+    for (const [key, value] of Object.entries(kvPairs || {})) {
+        validatedPairs[key] = assertSafeEnvKeyValue(key, value);
+    }
+
     const envPath = path.join(__dirname, '.env');
     let lines = [];
     if (fs.existsSync(envPath)) {
         lines = fs.readFileSync(envPath, 'utf8').split(/\r?\n/);
     }
 
-    const remainingKeys = new Set(Object.keys(kvPairs));
+    const remainingKeys = new Set(Object.keys(validatedPairs));
     lines = lines.map(line => {
         const match = /^([A-Za-z0-9_]+)=/.exec(line);
         if (match && remainingKeys.has(match[1])) {
             remainingKeys.delete(match[1]);
-            return `${match[1]}=${kvPairs[match[1]]}`;
+            return `${match[1]}=${validatedPairs[match[1]]}`;
         }
         return line;
     });
     remainingKeys.forEach(key => {
-        lines.push(`${key}=${kvPairs[key]}`);
+        lines.push(`${key}=${validatedPairs[key]}`);
     });
 
     fs.writeFileSync(envPath, lines.join('\n'));
-    Object.entries(kvPairs).forEach(([key, value]) => { process.env[key] = value; });
+    Object.entries(validatedPairs).forEach(([key, value]) => { process.env[key] = value; });
 }
 
 /**
@@ -4033,9 +4350,9 @@ app.get('/api/email-schedule', (req, res) => {
 /**
  * Update automated-scheduling preferences and re-initialize the cron job.
  */
-app.post('/api/email-schedule', (req, res) => {
+app.post('/api/email-schedule', requireAdmin, (req, res) => {
     try {
-        const { enabled, time, emailTo, emailCc } = req.body;
+        const { enabled, time, emailTo, emailCc } = req.body || {};
 
         if (enabled && !/^([01]\d|2[0-3]):[0-5]\d$/.test(time || '')) {
             return res.status(400).json({ error: 'Invalid time format. Please use HH:MM (24-hour).' });
@@ -4044,24 +4361,35 @@ app.post('/api/email-schedule', (req, res) => {
             return res.status(400).json({ error: 'A default recipient email is required to enable automated scheduling.' });
         }
 
+        const safeEmailTo = validateAndNormalizeEmailList(emailTo, 'emailTo');
+        const safeEmailCc = validateAndNormalizeEmailList(emailCc, 'emailCc');
+
         updateEnvFile({
             AUTO_SCHEDULE_ENABLED: enabled ? 'true' : 'false',
-            SCHEDULE_TIME: time || '09:00',
-            EMAIL_TO: emailTo || '',
-            EMAIL_CC: emailCc || ''
+            SCHEDULE_TIME: time ? assertSafeEnvKeyValue('SCHEDULE_TIME', String(time).trim()) : '09:00',
+            EMAIL_TO: safeEmailTo,
+            EMAIL_CC: safeEmailCc
         });
 
         initEmailSchedule();
         res.json({ success: true });
     } catch (error) {
         console.error('Error updating email schedule:', error);
-        res.status(500).json({ error: 'Failed to update schedule', details: error.message });
+        const status = error.statusCode || 500;
+        res.status(status).json({ error: status === 400 ? error.message : 'Failed to update schedule', details: error.message });
     }
 });
 
 // ─────────────────────────────────────────────
 // DIRECTORY API ENDPOINTS
 // ─────────────────────────────────────────────
+
+app.get('/api/directory/seeds', (req, res) => {
+    res.json({
+        branches: SEED_BRANCHES,
+        issueCenters: SEED_ISSUE_CENTERS
+    });
+});
 
 app.get('/api/directory/:type', async (req, res) => {
     try {
@@ -4387,7 +4715,7 @@ app.get('/api/supervision/test-data/status', async (req, res) => {
     }
 });
 
-app.post('/api/supervision/test-data/seed', async (req, res) => {
+app.post('/api/supervision/test-data/seed', requireAdmin, async (req, res) => {
     try {
         const result = await db.seedComprehensiveTestData();
         res.json(result);
@@ -4397,7 +4725,7 @@ app.post('/api/supervision/test-data/seed', async (req, res) => {
     }
 });
 
-app.post('/api/supervision/test-data/cleanup', async (req, res) => {
+app.post('/api/supervision/test-data/cleanup', requireAdmin, async (req, res) => {
     try {
         const result = await db.cleanupSupervisionTestData();
         res.json(result);
@@ -4469,7 +4797,7 @@ app.delete('/api/supervision/tasks/:id', async (req, res) => {
     }
 });
 
-app.post('/api/supervision/tasks/delete-dummy', async (req, res) => {
+app.post('/api/supervision/tasks/delete-dummy', requireAdmin, async (req, res) => {
     try {
         const result = await db.deleteDummySupervisionTasks();
         res.json(result);
@@ -4480,8 +4808,141 @@ app.post('/api/supervision/tasks/delete-dummy', async (req, res) => {
 });
 
 // ─────────────────────────────────────────────
+// PDS LIFTING & DISTRIBUTION SOP (20932 / 07.12.2026) API
+// ─────────────────────────────────────────────
+
+app.get('/api/supervision/pds-sop', async (req, res) => {
+    try {
+        const now = new Date();
+        const defaultMonth = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`;
+        const rawMonth = String(req.query.month || defaultMonth).trim();
+        const cycleMonth = /^\d{4}-\d{2}$/.test(rawMonth) ? rawMonth : defaultMonth;
+        const roleParam = String(req.query.role || 'all').toLowerCase();
+        const role = ['dm', 'rm', 'all'].includes(roleParam) ? roleParam : 'all';
+
+        const records = await db.getPdsSopProgress(cycleMonth, role);
+        res.json({
+            success: true,
+            cycleMonth,
+            currentDay: now.getDate(),
+            records
+        });
+    } catch (err) {
+        console.error('Error fetching PDS SOP progress:', err);
+        res.status(500).json({ error: 'Failed to fetch PDS SOP progress: ' + err.message });
+    }
+});
+
+app.post('/api/supervision/pds-sop', async (req, res) => {
+    try {
+        if (!req.body || !req.body.cycle_month || !req.body.point_no) {
+            return res.status(400).json({ error: 'cycle_month and point_no are required' });
+        }
+        const rawMonth = String(req.body.cycle_month).trim();
+        if (!/^\d{4}-\d{2}$/.test(rawMonth)) {
+            return res.status(400).json({ error: 'cycle_month must be in YYYY-MM format' });
+        }
+        const record = await db.savePdsSopPoint(req.body);
+        res.json({ success: true, record });
+    } catch (err) {
+        console.error('Error saving PDS SOP point:', err);
+        res.status(500).json({ error: 'Failed to save PDS SOP point: ' + err.message });
+    }
+});
+
+// ─────────────────────────────────────────────
 // OFFICIAL GMAIL OAUTH & INGESTION API
 // ─────────────────────────────────────────────
+
+function isAllowedOAuthHost(hostname) {
+    const h = String(hostname || '').toLowerCase();
+    if (!h) return false;
+    if (h === 'localhost' || h === '127.0.0.1' || h === 'pds-mpscsc.onrender.com') return true;
+    if (h.endsWith('.trycloudflare.com')) return true;
+    if (process.env.PUBLIC_BASE_URL) {
+        try {
+            if (h === new URL(process.env.PUBLIC_BASE_URL).hostname.toLowerCase()) return true;
+        } catch (_) { }
+    }
+    return false;
+}
+
+function getTrustedRedirectBase(req) {
+    if (process.env.PUBLIC_BASE_URL) {
+        try {
+            return new URL(process.env.PUBLIC_BASE_URL).origin;
+        } catch (_) { }
+    }
+    const rawHost = String(req.headers.host || `localhost:${PORT}`).split(',')[0].trim();
+    const cleanHost = rawHost.replace(/[^a-zA-Z0-9.-:]/g, '');
+    const proto = req.secure || req.headers['x-forwarded-proto'] === 'https' ? 'https' : 'http';
+    try {
+        const u = new URL(`${proto}://${cleanHost}`);
+        if (isAllowedOAuthHost(u.hostname)) {
+            return u.origin;
+        }
+    } catch (_) { }
+    return `http://localhost:${PORT}`;
+}
+
+function validateOAuthRedirectUri(rawUri) {
+    let parsed;
+    try {
+        parsed = new URL(String(rawUri || '').trim());
+    } catch (_) {
+        const err = new Error('Invalid OAuth redirect URI format.');
+        err.statusCode = 400;
+        throw err;
+    }
+    const host = parsed.hostname.toLowerCase();
+    const isLocalHost = host === 'localhost' || host === '127.0.0.1';
+    if (parsed.protocol !== 'https:' && !(parsed.protocol === 'http:' && isLocalHost)) {
+        const err = new Error('OAuth redirect URI must use HTTPS (or HTTP only on localhost/127.0.0.1).');
+        err.statusCode = 400;
+        throw err;
+    }
+    if (!isAllowedOAuthHost(host)) {
+        const err = new Error('OAuth redirect URI host is not allowed.');
+        err.statusCode = 400;
+        throw err;
+    }
+    if (parsed.pathname !== '/api/gmail/oauth/callback') {
+        const err = new Error('OAuth redirect URI path must end with /api/gmail/oauth/callback.');
+        err.statusCode = 400;
+        throw err;
+    }
+    parsed.search = '';
+    parsed.hash = '';
+    return parsed.toString();
+}
+
+function sanitizeGmailSyncOptions(rawBody, fallbackMaxResults, fallbackQuery) {
+    const body = (rawBody && typeof rawBody === 'object' && !Array.isArray(rawBody)) ? rawBody : {};
+    const out = {};
+    if (body.maxResults !== undefined && body.maxResults !== null && body.maxResults !== '') {
+        const parsed = parseInt(body.maxResults, 10);
+        if (!Number.isFinite(parsed) || parsed < 1 || parsed > 500) {
+            const err = new Error('maxResults must be an integer between 1 and 500.');
+            err.statusCode = 400;
+            throw err;
+        }
+        out.maxResults = parsed;
+    } else {
+        out.maxResults = fallbackMaxResults;
+    }
+    if (body.query !== undefined && body.query !== null && String(body.query).trim() !== '') {
+        const q = String(body.query).trim();
+        if (q.length > 200 || /[\r\n\0]/.test(q)) {
+            const err = new Error('Invalid Gmail search query.');
+            err.statusCode = 400;
+            throw err;
+        }
+        out.query = q;
+    } else {
+        out.query = fallbackQuery;
+    }
+    return out;
+}
 
 app.get('/api/gmail/status', async (req, res) => {
     try {
@@ -4503,11 +4964,9 @@ app.get('/api/gmail/status', async (req, res) => {
     }
 });
 
-app.get('/api/gmail/oauth/config', (req, res) => {
+app.get('/api/gmail/oauth/config', requireAdmin, (req, res) => {
     try {
-        const host = req.headers.host || 'localhost:3000';
-        const proto = req.headers['x-forwarded-proto'] || 'http';
-        const defaultRedirect = `${proto}://${host}/api/gmail/oauth/callback`;
+        const defaultRedirect = `${getTrustedRedirectBase(req)}/api/gmail/oauth/callback`;
         res.json({
             configured: gmailService.isConfigured(),
             clientId: process.env.GOOGLE_CLIENT_ID || '',
@@ -4519,17 +4978,16 @@ app.get('/api/gmail/oauth/config', (req, res) => {
     }
 });
 
-app.post('/api/gmail/oauth/config', (req, res) => {
+app.post('/api/gmail/oauth/config', requireAdmin, (req, res) => {
     try {
         const { clientId, clientSecret, redirectUri } = req.body || {};
         if (!clientId || !clientSecret) {
             return res.status(400).json({ error: 'Google Client ID एवं Client Secret दोनों अनिवार्य हैं।' });
         }
-        const cleanClientId = String(clientId).trim();
-        const cleanClientSecret = String(clientSecret).trim();
-        const host = req.headers.host || 'localhost:3000';
-        const proto = req.headers['x-forwarded-proto'] || 'http';
-        const cleanRedirectUri = String(redirectUri || `${proto}://${host}/api/gmail/oauth/callback`).trim();
+        const cleanClientId = assertSafeEnvKeyValue('GOOGLE_CLIENT_ID', String(clientId).trim());
+        const cleanClientSecret = assertSafeEnvKeyValue('GOOGLE_CLIENT_SECRET', String(clientSecret).trim());
+        const defaultRedirect = `${getTrustedRedirectBase(req)}/api/gmail/oauth/callback`;
+        const cleanRedirectUri = validateOAuthRedirectUri(redirectUri || defaultRedirect);
 
         updateEnvFile({
             GOOGLE_CLIENT_ID: cleanClientId,
@@ -4537,36 +4995,54 @@ app.post('/api/gmail/oauth/config', (req, res) => {
             GOOGLE_REDIRECT_URI: cleanRedirectUri
         });
 
-        console.log(`🔑 Google OAuth credentials updated via frontend UI (Client ID: ${cleanClientId.substring(0, 16)}...)`);
-        const url = gmailService.getAuthUrl(cleanRedirectUri);
-        res.json({
-            success: true,
-            message: 'Google OAuth क्रेडेंशियल सुरक्षित कर दिए गए हैं।',
-            url
+        console.log('🔑 Google OAuth credentials updated via admin UI.');
+        const oauthState = crypto.randomBytes(24).toString('hex');
+        req.session.oauthState = oauthState;
+        const url = gmailService.getAuthUrl(cleanRedirectUri, oauthState);
+        req.session.save(() => {
+            res.json({
+                success: true,
+                message: 'Google OAuth क्रेडेंशियल सुरक्षित कर दिए गए हैं।',
+                url
+            });
         });
     } catch (err) {
         console.error('Error saving Google OAuth config:', err);
-        res.status(500).json({ error: 'क्रेडेंशियल सुरक्षित करने में विफल: ' + err.message });
+        const status = err.statusCode || 500;
+        res.status(status).json({ error: 'क्रेडेंशियल सुरक्षित करने में विफल: ' + err.message });
     }
 });
 
-app.get('/api/gmail/oauth/url', (req, res) => {
+app.get('/api/gmail/oauth/url', requireAdmin, (req, res) => {
     try {
         if (!gmailService.isConfigured()) {
             return res.status(400).json({
                 error: 'Google OAuth not configured in environment. Please specify GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET in .env'
             });
         }
-        const url = gmailService.getAuthUrl();
-        res.json({ url });
+        const oauthState = crypto.randomBytes(24).toString('hex');
+        req.session.oauthState = oauthState;
+        const url = gmailService.getAuthUrl(undefined, oauthState);
+        req.session.save(() => {
+            res.json({ url });
+        });
     } catch (err) {
         console.error('Error generating Google OAuth URL:', err);
         res.status(500).json({ error: err.message });
     }
 });
 
-app.get('/api/gmail/oauth/callback', async (req, res) => {
+app.get('/api/gmail/oauth/callback', requireAdmin, async (req, res) => {
     try {
+        const expectedState = req.session?.oauthState;
+        const providedState = typeof req.query.state === 'string' ? req.query.state : '';
+        if (req.session) {
+            delete req.session.oauthState;
+        }
+        if (!expectedState || !providedState || !safeTimingEqual(providedState, expectedState)) {
+            return res.status(403).send('Invalid or expired OAuth state parameter.');
+        }
+
         const code = req.query.code;
         if (!code) {
             return res.status(400).send('Authorization code missing from Google callback');
@@ -4577,38 +5053,34 @@ app.get('/api/gmail/oauth/callback', async (req, res) => {
         res.redirect('/supervision?gmail=connected');
     } catch (err) {
         console.error('Google OAuth callback failed:', err);
-        res.status(500).send('Google OAuth authentication failed: ' + err.message);
+        const safeErr = process.env.NODE_ENV === 'production' ? 'OAuth exchange error' : escapeHtml(err.message);
+        res.status(500).send('Google OAuth authentication failed: ' + safeErr);
     }
 });
 
-app.post('/api/gmail/sync', async (req, res) => {
+app.post('/api/gmail/sync', requireAdmin, async (req, res) => {
     try {
         const activeAccount = await gmailService.getActiveAccount(db);
         if (!activeAccount) {
             return res.status(400).json({ error: 'No active Gmail account connected' });
         }
 
-        // Use caller-provided values or fall back to DB-stored settings
-        let syncOptions = { ...(req.body || {}) };
-        if (!syncOptions.maxResults) {
-            const manLimitVal = await db.getSetting('sync_limit_manual').catch(() => null);
-            syncOptions.maxResults = Math.min(parseInt(manLimitVal) || 20, 500);
-        }
-        if (!syncOptions.query) {
-            const timeWindowVal = await db.getSetting('sync_time_window_days').catch(() => null);
-            const days = Math.min(parseInt(timeWindowVal) || 14, 365);
-            syncOptions.query = `newer_than:${days}d`;
-        }
+        const manLimitVal = await db.getSetting('sync_limit_manual').catch(() => null);
+        const fallbackMaxResults = Math.min(parseInt(manLimitVal, 10) || 20, 500);
+        const timeWindowVal = await db.getSetting('sync_time_window_days').catch(() => null);
+        const days = Math.min(parseInt(timeWindowVal, 10) || 14, 365);
+        const syncOptions = sanitizeGmailSyncOptions(req.body, fallbackMaxResults, `newer_than:${days}d`);
 
         const syncResult = await gmailService.syncOfficialEmails(db, syncOptions);
         res.json({ success: true, result: syncResult });
     } catch (err) {
         console.error('Manual Gmail sync failed:', err);
-        res.status(500).json({ error: 'Sync failed: ' + err.message });
+        const status = err.statusCode || 500;
+        res.status(status).json({ error: 'Sync failed: ' + err.message });
     }
 });
 
-app.post('/api/gmail/disconnect', async (req, res) => {
+app.post('/api/gmail/disconnect', requireAdmin, async (req, res) => {
     try {
         const activeAccount = await gmailService.getActiveAccount(db);
         if (activeAccount) {
@@ -4621,9 +5093,12 @@ app.post('/api/gmail/disconnect', async (req, res) => {
     }
 });
 
-app.post('/api/gmail/link', async (req, res) => {
+app.post('/api/gmail/link', requireAdmin, async (req, res) => {
     try {
         const email = String(req.body?.email || 'dmnanbetul1@gmail.com').trim();
+        if (!SIMPLE_EMAIL_RE.test(email)) {
+            return res.status(400).json({ error: 'अमान्य ईमेल पता प्रदान किया गया है।' });
+        }
         const displayName = String(req.body?.displayName || 'जिला कार्यालय बैतूल (District Office Betul)').trim();
         const appPassword = req.body?.appPassword ? String(req.body.appPassword).trim() : null;
 
@@ -4640,7 +5115,8 @@ app.post('/api/gmail/link', async (req, res) => {
         res.json({ success: true, account });
     } catch (err) {
         console.error('Direct account link failed:', err);
-        res.status(500).json({ error: 'Link failed: ' + err.message });
+        const status = err.statusCode || 500;
+        res.status(status).json({ error: 'Link failed: ' + err.message });
     }
 });
 
@@ -4685,11 +5161,8 @@ app.get('/api/gemini/status', async (req, res) => {
             }
         }
 
-        const rawGeminiKey = process.env.GEMINI_API_KEY || '';
-        const maskedKey = rawGeminiKey.length > 8 ? `${rawGeminiKey.substring(0, 6)}...${rawGeminiKey.substring(rawGeminiKey.length - 4)}` : '';
-
-        const rawGroqKey = process.env.GROQ_API_KEY || '';
-        const maskedGroqKey = rawGroqKey.length > 8 ? `${rawGroqKey.substring(0, 7)}...${rawGroqKey.substring(rawGroqKey.length - 4)}` : '';
+        const maskedKey = isGeminiConf ? '••••' : '';
+        const maskedGroqKey = isGroqConf ? '••••' : '';
 
         let activeProvider = 'None';
         if (pingResult.ok) {
@@ -4723,18 +5196,19 @@ app.get('/api/gemini/status', async (req, res) => {
     }
 });
 
-app.post('/api/gemini/config', async (req, res) => {
+app.post('/api/gemini/config', requireAdmin, async (req, res) => {
     try {
         const { apiKey } = req.body || {};
         const cleanKey = String(apiKey || '').trim();
-        if (!cleanKey) {
+        if (!cleanKey || cleanKey === '••••') {
             return res.status(400).json({ error: 'Gemini API Key अनिवार्य है।' });
         }
-        const testRes = await geminiAnalyzer.testConnection(cleanKey);
+        const safeKey = assertSafeEnvKeyValue('GEMINI_API_KEY', cleanKey);
+        const testRes = await geminiAnalyzer.testConnection(safeKey);
         if (!testRes.ok && !testRes.rateLimited) {
             return res.status(400).json({ error: 'Gemini API Key अमान्य है: ' + (testRes.error || 'Connection failed') });
         }
-        updateEnvFile({ GEMINI_API_KEY: cleanKey });
+        updateEnvFile({ GEMINI_API_KEY: safeKey });
         cachedGeminiPing = null;
         lastGeminiPingTime = 0;
         console.log(`🤖 Gemini API Key configured and verified via UI (Model: ${testRes.model || 'gemini-3.5-flash'})`);
@@ -4745,7 +5219,8 @@ app.post('/api/gemini/config', async (req, res) => {
             rateLimited: testRes.rateLimited || false
         });
     } catch (err) {
-        res.status(500).json({ error: 'Failed to save Gemini key: ' + err.message });
+        const status = err.statusCode || 500;
+        res.status(status).json({ error: 'Failed to save Gemini key: ' + err.message });
     }
 });
 
@@ -4756,8 +5231,7 @@ app.get('/api/groq/status', async (req, res) => {
         if (isGroqConf) {
             pingResult = await geminiAnalyzer.testGroqConnection();
         }
-        const rawKey = process.env.GROQ_API_KEY || '';
-        const maskedKey = rawKey.length > 8 ? `${rawKey.substring(0, 7)}...${rawKey.substring(rawKey.length - 4)}` : '';
+        const maskedKey = isGroqConf ? '••••' : '';
         res.json({
             configured: isGroqConf,
             active: pingResult.ok,
@@ -4771,18 +5245,19 @@ app.get('/api/groq/status', async (req, res) => {
     }
 });
 
-app.post('/api/groq/config', async (req, res) => {
+app.post('/api/groq/config', requireAdmin, async (req, res) => {
     try {
         const { apiKey } = req.body || {};
         const cleanKey = String(apiKey || '').trim();
-        if (!cleanKey) {
+        if (!cleanKey || cleanKey === '••••') {
             return res.status(400).json({ error: 'Groq Cloud API Key अनिवार्य है।' });
         }
-        const testRes = await geminiAnalyzer.testGroqConnection(cleanKey);
+        const safeKey = assertSafeEnvKeyValue('GROQ_API_KEY', cleanKey);
+        const testRes = await geminiAnalyzer.testGroqConnection(safeKey);
         if (!testRes.ok) {
             return res.status(400).json({ error: 'Groq Cloud API Key अमान्य है: ' + (testRes.error || 'Connection failed') });
         }
-        updateEnvFile({ GROQ_API_KEY: cleanKey });
+        updateEnvFile({ GROQ_API_KEY: safeKey });
         cachedGroqPing = null;
         lastGroqPingTime = 0;
         console.log(`⚡ Groq Cloud API Key configured via UI (Model: ${testRes.model})`);
@@ -4792,7 +5267,8 @@ app.post('/api/groq/config', async (req, res) => {
             model: testRes.model || 'qwen/qwen3.8-27b'
         });
     } catch (err) {
-        res.status(500).json({ error: 'Failed to save Groq key: ' + err.message });
+        const status = err.statusCode || 500;
+        res.status(status).json({ error: 'Failed to save Groq key: ' + err.message });
     }
 });
 
@@ -4800,7 +5276,7 @@ app.get('/api/tasks/:id/draft-compliance', async (req, res) => {
     try {
         const task = await db.get('SELECT id, letter_ref_no, letter_date, issuing_authority, subject, task_description, draft_compliance_response, ai_priority_reason, ai_powered FROM supervision_tasks WHERE id = ?', [req.params.id]);
         if (!task) return res.status(404).json({ error: 'Task not found' });
-        
+
         // If not pre-computed, compute on the fly
         if (!task.draft_compliance_response && geminiAnalyzer.isConfigured()) {
             const aiAnalysis = await geminiAnalyzer.analyzeOfficialEmail({
@@ -4837,16 +5313,11 @@ app.post('/api/gmail/analyze-ai', async (req, res) => {
         // 1. Sync recent emails from Gmail if account is connected
         if (activeAccount) {
             try {
-                let syncOptions = { ...(req.body || {}) };
-                if (!syncOptions.maxResults) {
-                    const manLimitVal = await db.getSetting('sync_limit_manual').catch(() => null);
-                    syncOptions.maxResults = Math.min(parseInt(manLimitVal) || 20, 500);
-                }
-                if (!syncOptions.query) {
-                    const timeWindowVal = await db.getSetting('sync_time_window_days').catch(() => null);
-                    const days = Math.min(parseInt(timeWindowVal) || 14, 365);
-                    syncOptions.query = `newer_than:${days}d`;
-                }
+                const manLimitVal = await db.getSetting('sync_limit_manual').catch(() => null);
+                const fallbackMaxResults = Math.min(parseInt(manLimitVal, 10) || 20, 500);
+                const timeWindowVal = await db.getSetting('sync_time_window_days').catch(() => null);
+                const days = Math.min(parseInt(timeWindowVal, 10) || 14, 365);
+                const syncOptions = sanitizeGmailSyncOptions(req.body, fallbackMaxResults, `newer_than:${days}d`);
                 syncResult = await gmailService.syncOfficialEmails(db, syncOptions);
             } catch (syncErr) {
                 console.warn('⚠️ Gmail sync warning during AI analysis:', syncErr.message);
@@ -4880,8 +5351,8 @@ app.post('/api/gmail/analyze-ai', async (req, res) => {
                             const newPriority = aiAnalysis.priority || task.priority || 'MEDIUM';
                             const newSection = aiAnalysis.assignedSection || task.assigned_section || 'PDS';
                             const newDraft = aiAnalysis.draftComplianceResponse || task.draft_compliance_response || '';
-                            const newLetterRef = (aiAnalysis.letterRefNo && aiAnalysis.letterRefNo !== 'उल्लेख नहीं') 
-                                ? aiAnalysis.letterRefNo 
+                            const newLetterRef = (aiAnalysis.letterRefNo && aiAnalysis.letterRefNo !== 'उल्लेख नहीं')
+                                ? aiAnalysis.letterRefNo
                                 : task.letter_ref_no;
                             const newDueDate = aiAnalysis.dueDate || task.due_date;
                             const newTimeline = aiAnalysis.suggestedTimeline || task.suggested_timeline;
@@ -4917,8 +5388,8 @@ app.post('/api/gmail/analyze-ai', async (req, res) => {
             }
         }
 
-        const activeAI = geminiAnalyzer.isGeminiConfigured() 
-            ? 'Google Gemini AI (gemini-3.5-flash)' 
+        const activeAI = geminiAnalyzer.isGeminiConfigured()
+            ? 'Google Gemini AI (gemini-3.5-flash)'
             : (geminiAnalyzer.isGroqConfigured() ? 'Groq Cloud LPU AI (qwen/qwen3.8-27b)' : 'Rules Engine');
 
         res.json({
@@ -5025,10 +5496,10 @@ app.get('/', (req, res) => {
 });
 
 // Restart Server Endpoint
-app.post('/api/server/restart', (req, res) => {
+app.post('/api/server/restart', requireAdmin, (req, res) => {
     console.log('🔄 Quick close/restart triggered via API');
     res.json({ message: 'Server restarting...' });
-    
+
     // Give response time to be sent before terminating
     setTimeout(() => {
         // Exit with 1 triggers most process managers (nodemon, pm2) to restart.
@@ -5040,9 +5511,11 @@ app.post('/api/server/restart', (req, res) => {
 // Error handling middleware
 app.use((err, req, res, next) => {
     console.error('Server error:', err);
-    res.status(500).json({
-        error: 'Internal server error',
-        message: err.message
+    const status = err.statusCode || err.status || 500;
+    const isProd = process.env.NODE_ENV === 'production';
+    res.status(status).json({
+        error: status < 500 ? err.message : 'Internal server error',
+        ...(isProd ? {} : { message: err.message })
     });
 });
 
@@ -5051,12 +5524,12 @@ app.use((err, req, res, next) => {
     try {
         console.log('🏁 Initializing Database...');
         await db.init();
-        
+
         if (process.env.ADMIN_BOOTSTRAP === 'true') {
             try {
                 const adminUser = process.env.ADMIN_USER || 'dmbetul';
                 const adminPass = process.env.ADMIN_PASSWORD;
-                
+
                 if (!adminPass) {
                     console.warn('⚠️ ADMIN_BOOTSTRAP is true but ADMIN_PASSWORD is not set. Skipping.');
                 } else {
@@ -5113,7 +5586,7 @@ const gracefulShutdown = async (signal) => {
     forceTimer.unref();
 
     if (scheduledEmailTask) {
-        try { scheduledEmailTask.stop(); } catch (e) {}
+        try { scheduledEmailTask.stop(); } catch (e) { }
     }
 
     if (activeScrapers.size > 0) {

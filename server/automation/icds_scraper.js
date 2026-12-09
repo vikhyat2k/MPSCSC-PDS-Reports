@@ -1,5 +1,6 @@
 const path = require('path');
 const fs = require('fs');
+const { isScmPortalUrl } = require('../utils/security');
 
 let _puppeteer = null;
 function getPuppeteer() {
@@ -35,25 +36,29 @@ class ICDSScraper {
     async init(headless = true) {
         console.log(`🚀 [ICDS] Initializing browser (headless: ${headless})...`);
         const puppeteer = getPuppeteer();
+        const browserArgs = [
+            '--no-sandbox',
+            '--disable-setuid-sandbox',
+            '--disable-dev-shm-usage',
+            '--hide-scrollbars',
+            '--mute-audio',
+            '--disable-blink-features=AutomationControlled',
+            '--disable-http2'
+        ];
+        if (isScmPortalUrl(this.ICDS_URL)) {
+            browserArgs.push('--ignore-certificate-errors');
+        }
         this.browser = await puppeteer.launch({
             headless: headless ? 'new' : false,
-            args: [
-                '--no-sandbox', 
-                '--disable-setuid-sandbox', 
-                '--disable-dev-shm-usage', 
-                '--hide-scrollbars', 
-                '--mute-audio',
-                '--disable-blink-features=AutomationControlled',
-                '--ignore-certificate-errors'
-            ],
+            args: browserArgs,
             defaultViewport: { width: 1280, height: 900 }
         });
         this.page = await this.browser.newPage();
-    
+
         // Auto-dismiss any javascript alerts to prevent Puppeteer from hanging
         this.page.on('dialog', async dialog => {
             console.log('⚠️ Handled alert dialog:', dialog.message());
-            await dialog.accept().catch(() => {});
+            await dialog.accept().catch(() => { });
         });
         this.page.setDefaultTimeout(30000);
 
@@ -66,7 +71,7 @@ class ICDSScraper {
                 req.continue();
             }
         });
-        
+
         // Set identity and headers
         await this.page.setUserAgent('Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/121.0.0.0 Safari/537.36');
         await this.page.setExtraHTTPHeaders({
@@ -259,7 +264,7 @@ class ICDSScraper {
             const text = dr.innerText;
             const monthNames = ["", "January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
             const targetMonthName = monthNames[parseInt(m)];
-            
+
             if (text.includes(targetMonthName)) {
                 if (text.includes('Betul') || text.includes('No data found')) return true;
             }
@@ -282,7 +287,7 @@ class ICDSScraper {
             });
             await this._waitForLoading();
             await new Promise(r => setTimeout(r, 1000));
-            
+
             noData = await this.page.evaluate(() => {
                 const dr = document.getElementById('distreport');
                 if (!dr) return false;
@@ -320,7 +325,7 @@ class ICDSScraper {
                 try {
                     getreportdepot('447', 'Betul');
                     return 'invoked getreportdepot(447, Betul) directly';
-                } catch (_) {}
+                } catch (_) { }
             }
             return { failed: true };
         }, this.DISTRICT_NAME);
@@ -342,14 +347,14 @@ class ICDSScraper {
     async _getDepotList() {
         console.log('   Using hardcoded ICDS ISSUE_POINTS (9 active issue points)...');
         const ISSUE_POINTS = [
-            { id: '2331007',   name: 'AMLA' },
-            { id: '2331003',   name: 'Athner' },
-            { id: '2331001',   name: 'Betul' },
-            { id: '2331002',   name: 'Bhainsdehi' },
-            { id: '2331005',   name: 'BHIMPUR' },
+            { id: '2331007', name: 'AMLA' },
+            { id: '2331003', name: 'Athner' },
+            { id: '2331001', name: 'Betul' },
+            { id: '2331002', name: 'Bhainsdehi' },
+            { id: '2331005', name: 'BHIMPUR' },
             { id: '233100406', name: 'Ghoradongri' },
-            { id: '2331004',   name: 'Multai' },
-            { id: '2331006',   name: 'PATTAN' },
+            { id: '2331004', name: 'Multai' },
+            { id: '2331006', name: 'PATTAN' },
             { id: '233100401', name: 'Shahpur' }
         ];
 
@@ -380,8 +385,8 @@ class ICDSScraper {
                         return;
                     }
 
-                    const postData = 'month=' + m + '&year=' + y + 
-                        '&dist_code=' + distCode + '&depot_id=' + depotId + 
+                    const postData = 'month=' + m + '&year=' + y +
+                        '&dist_code=' + distCode + '&depot_id=' + depotId +
                         '&dist_name=' + encodeURIComponent(distName) + '&depot_name=' + encodeURIComponent(depotName);
 
                     $.ajax({
@@ -390,7 +395,7 @@ class ICDSScraper {
                         data: postData,
                         cache: false,
                         timeout: 30000,
-                        success: function(html) {
+                        success: function (html) {
                             container.innerHTML = html;
                             const table = document.getElementById('fpsreport') || container.querySelector('table');
                             if (!table) return resolve({ shops: [], htmlLen: html ? html.length : 0 });
@@ -447,7 +452,7 @@ class ICDSScraper {
                             }
                             resolve({ shops: result, tableFound: true, totalRows: rows.length, firstDataCols, sampleRow });
                         },
-                        error: function(xhr, status, err) {
+                        error: function (xhr, status, err) {
                             resolve({ shops: [], error: status + ': ' + err });
                         }
                     });
@@ -474,7 +479,7 @@ class ICDSScraper {
                 const html = await this.page.content();
                 fs.writeFileSync(path.join(this.logsDir, `icds_fps_depot${depot.slNo}_debug.html`), html);
                 console.log(`   Saved debug HTML: icds_fps_depot${depot.slNo}_debug.html`);
-            } catch (_) {}
+            } catch (_) { }
         }
 
         console.log(`   Extracted ${extractedShops.length} shops for ${depot.depotName || depot.name}`);

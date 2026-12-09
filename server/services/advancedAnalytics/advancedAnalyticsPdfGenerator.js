@@ -1,4 +1,5 @@
 const puppeteer = require('puppeteer');
+const { escapeHtml, configurePdfPageSecurity } = require('../../utils/security');
 
 class AdvancedAnalyticsPdfGenerator {
     /**
@@ -26,10 +27,26 @@ class AdvancedAnalyticsPdfGenerator {
         const monthNameHindi = monthHindi[reqMonth - 1] || '';
         const reportPeriod   = `${monthNameHindi} ${reqYear} (${monthName} ${reqYear})`;
 
-        const toDataUri = (buf) => buf
-            ? (typeof buf === 'string' && buf.startsWith('data:') ? buf
-                : `data:image/png;base64,${Buffer.isBuffer(buf) ? buf.toString('base64') : buf}`)
-            : '';
+        const toDataUri = (buf) => {
+            if (!buf) return '';
+            if (Buffer.isBuffer(buf)) {
+                return `data:image/png;base64,${buf.toString('base64')}`;
+            }
+            if (typeof buf === 'string') {
+                const trimmed = buf.trim();
+                if (/^data:image\/png;base64,[A-Za-z0-9+/=]+$/.test(trimmed)) {
+                    return trimmed;
+                }
+                if (/^[A-Za-z0-9+/=]+$/.test(trimmed)) {
+                    return `data:image/png;base64,${trimmed}`;
+                }
+            }
+            return '';
+        };
+        const safeTierClass = (tier) => {
+            const norm = String(tier || '').toLowerCase();
+            return ['critical', 'watch', 'good', 'excellent'].includes(norm) ? norm : 'watch';
+        };
         const blockBarUri      = toDataUri(chartBuffers.blockBar);
         const posGapUri        = toDataUri(chartBuffers.posGapBar);
 
@@ -61,7 +78,7 @@ class AdvancedAnalyticsPdfGenerator {
         <html lang="hi">
         <head>
             <meta charset="utf-8">
-            <title>Executive Decision Dashboard — ${reportPeriod}</title>
+            <title>Executive Decision Dashboard — ${escapeHtml(reportPeriod)}</title>
             <style>
                 @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Noto+Sans+Devanagari:wght@400;500;600;700;800&display=swap');
 
@@ -288,8 +305,8 @@ class AdvancedAnalyticsPdfGenerator {
                     <div style="font-size:8pt;color:#FBBF24;font-weight:600;margin-top:2px;">EXECUTIVE DECISION DASHBOARD — PDS LIFTING MANAGEMENT</div>
                 </div>
                 <div style="text-align:right;font-size:7.5pt;color:#94A3B8;">
-                    <div>रिपोर्ट अवधि: <strong style="color:#fff;">${reportPeriod}</strong></div>
-                    <div style="margin-top:2px;">जनरेशन: <strong style="color:#fff;">${genDateStr}</strong></div>
+                    <div>रिपोर्ट अवधि: <strong style="color:#fff;">${escapeHtml(reportPeriod)}</strong></div>
+                    <div style="margin-top:2px;">जनरेशन: <strong style="color:#fff;">${escapeHtml(genDateStr)}</strong></div>
                 </div>
             </div>
 
@@ -325,7 +342,7 @@ class AdvancedAnalyticsPdfGenerator {
             <!-- Crisp 2-Sentence Snapshot -->
             <div class="exec-box">
                 <div class="exec-box-title">📋 कार्यकारी सारांश / Executive Summary Snapshot</div>
-                माह <strong>${reportPeriod}</strong> में बैतूल जिले के <strong>${computed.kpis.totalSectorsCount} सेक्टरों</strong> में <strong>${computed.kpis.totalAllocation.toLocaleString('en-IN',{maximumFractionDigits:1})} क्विंटल</strong> आवंटन के विरुद्ध केवल <strong>${computed.kpis.totalDispatch.toLocaleString('en-IN',{maximumFractionDigits:1})} क्विंटल (${(computed.kpis.districtLiftPct*100).toFixed(2)}%)</strong> सामग्री प्रेषित की गई है। वर्तमान में <strong>${computed.kpis.pendingQty.toLocaleString('en-IN',{maximumFractionDigits:1})} क्विंटल</strong> खाद्यान्न का प्रदाय लंबित है और जिले के शत-प्रतिशत सेक्टर गंभीर श्रेणी (&lt;70%) में चल रहे हैं।
+                माह <strong>${escapeHtml(reportPeriod)}</strong> में बैतूल जिले के <strong>${escapeHtml(computed.kpis.totalSectorsCount)} सेक्टरों</strong> में <strong>${computed.kpis.totalAllocation.toLocaleString('en-IN',{maximumFractionDigits:1})} क्विंटल</strong> आवंटन के विरुद्ध केवल <strong>${computed.kpis.totalDispatch.toLocaleString('en-IN',{maximumFractionDigits:1})} क्विंटल (${(computed.kpis.districtLiftPct*100).toFixed(2)}%)</strong> सामग्री प्रेषित की गई है। वर्तमान में <strong>${computed.kpis.pendingQty.toLocaleString('en-IN',{maximumFractionDigits:1})} क्विंटल</strong> खाद्यान्न का प्रदाय लंबित है और जिले के शत-प्रतिशत सेक्टर गंभीर श्रेणी (&lt;70%) में चल रहे हैं।
             </div>
 
             <!-- Top 5 Management Concerns -->
@@ -334,7 +351,7 @@ class AdvancedAnalyticsPdfGenerator {
                 ${concerns.map((c, i) => `
                 <div class="concern-item">
                     <span class="concern-bullet">#${i + 1}</span>
-                    <span>${c}</span>
+                    <span>${escapeHtml(c)}</span>
                 </div>`).join('')}
             </div>
 
@@ -350,12 +367,16 @@ class AdvancedAnalyticsPdfGenerator {
                         </tr>
                     </thead>
                     <tbody>
-                        ${actions.map(act => `
+                        ${actions.map(act => {
+                            const slaStr = String(act.sla || '');
+                            const slaClass = slaStr.includes('24') ? 'sla-24' : (slaStr.includes('36') ? 'sla-36' : 'sla-48');
+                            return `
                         <tr style="border-bottom:1px solid #FEE2E2;">
-                            <td style="padding:4px 4px;color:#991B1B;font-weight:600;">• ${act.action}</td>
-                            <td style="padding:4px 4px;color:#4B5563;">${act.officer}</td>
-                            <td style="padding:4px 4px;text-align:center;"><span class="sla-tag ${act.sla.includes('24')?'sla-24':(act.sla.includes('36')?'sla-36':'sla-48')}">${act.sla}</span></td>
-                        </tr>`).join('')}
+                            <td style="padding:4px 4px;color:#991B1B;font-weight:600;">• ${escapeHtml(act.action)}</td>
+                            <td style="padding:4px 4px;color:#4B5563;">${escapeHtml(act.officer)}</td>
+                            <td style="padding:4px 4px;text-align:center;"><span class="sla-tag ${slaClass}">${escapeHtml(slaStr)}</span></td>
+                        </tr>`;
+                        }).join('')}
                     </tbody>
                 </table>
             </div>
@@ -373,7 +394,7 @@ class AdvancedAnalyticsPdfGenerator {
             <div class="top-bar">
                 <div>
                     <div class="top-bar-title">MPSCSC — District Office Betul</div>
-                    <div class="top-bar-sub">Executive Decision Dashboard &nbsp;|&nbsp; ${reportPeriod}</div>
+                    <div class="top-bar-sub">Executive Decision Dashboard &nbsp;|&nbsp; ${escapeHtml(reportPeriod)}</div>
                 </div>
                 <div class="top-bar-tag">Priority Interventions</div>
             </div>
@@ -404,19 +425,19 @@ class AdvancedAnalyticsPdfGenerator {
                 <tbody>
                     ${prioritySectors.map(s => `
                     <tr>
-                        <td style="text-align:center;font-weight:800;color:#DC2626;">#${s.priorityRank}</td>
+                        <td style="text-align:center;font-weight:800;color:#DC2626;">#${escapeHtml(s.priorityRank)}</td>
                         <td>
-                            <strong style="color:#0B192C;">${s.sectorName}</strong><br/>
-                            <span style="font-size:6.8pt;color:#64748B;">${s.block} · ${s.transporter}</span>
+                            <strong style="color:#0B192C;">${escapeHtml(s.sectorName)}</strong><br/>
+                            <span style="font-size:6.8pt;color:#64748B;">${escapeHtml(s.block)} · ${escapeHtml(s.transporter)}</span>
                         </td>
                         <td style="text-align:center;font-weight:800;color:#DC2626;">${(s.liftPct*100).toFixed(1)}%</td>
                         <td style="text-align:right;font-weight:700;color:#991B1B;">${s.remaining.toLocaleString('en-IN',{maximumFractionDigits:1})}</td>
                         <td style="text-align:center;font-weight:700;color:${s.posGapPP>15?'#D97706':'#475569'};">
                             ${s.posGapPP>0?'+':''}${s.posGapPP.toFixed(1)}%
                         </td>
-                        <td style="font-size:7.2pt;color:#334155;">${s.rootCause}</td>
-                        <td style="font-size:7.2pt;color:#0F172A;font-weight:600;">${s.specificAction}</td>
-                        <td style="text-align:center;"><span class="sla-tag ${s.sla==='24h'?'sla-24':(s.sla==='36h'?'sla-36':'sla-48')}">${s.sla}</span></td>
+                        <td style="font-size:7.2pt;color:#334155;">${escapeHtml(s.rootCause)}</td>
+                        <td style="font-size:7.2pt;color:#0F172A;font-weight:600;">${escapeHtml(s.specificAction)}</td>
+                        <td style="text-align:center;"><span class="sla-tag ${s.sla==='24h'?'sla-24':(s.sla==='36h'?'sla-36':'sla-48')}">${escapeHtml(s.sla)}</span></td>
                     </tr>`).join('')}
                 </tbody>
             </table>
@@ -442,7 +463,7 @@ class AdvancedAnalyticsPdfGenerator {
             <div class="top-bar">
                 <div>
                     <div class="top-bar-title">MPSCSC — District Office Betul</div>
-                    <div class="top-bar-sub">Executive Decision Dashboard &nbsp;|&nbsp; ${reportPeriod}</div>
+                    <div class="top-bar-sub">Executive Decision Dashboard &nbsp;|&nbsp; ${escapeHtml(reportPeriod)}</div>
                 </div>
                 <div class="top-bar-tag">Block &amp; Transporter</div>
             </div>
@@ -473,9 +494,9 @@ class AdvancedAnalyticsPdfGenerator {
                         <tbody>
                             ${computed.blocks.map(b => `
                             <tr>
-                                <td style="text-align:center;font-weight:700;">#${b.rank}</td>
-                                <td style="font-weight:600;">${b.block}</td>
-                                <td style="text-align:center;">${b.sectorsCount}</td>
+                                <td style="text-align:center;font-weight:700;">#${escapeHtml(b.rank)}</td>
+                                <td style="font-weight:600;">${escapeHtml(b.block)}</td>
+                                <td style="text-align:center;">${escapeHtml(b.sectorsCount)}</td>
                                 <td style="text-align:right;">${b.allocation.toLocaleString('en-IN',{maximumFractionDigits:1})}</td>
                                 <td style="text-align:right;">${b.dispatch.toLocaleString('en-IN',{maximumFractionDigits:1})}</td>
                                 <td style="text-align:center;font-weight:700;color:${b.liftPct>=0.50?'#059669':(b.liftPct>=0.30?'#D97706':'#DC2626')};">${(b.liftPct*100).toFixed(1)}%</td>
@@ -494,12 +515,12 @@ class AdvancedAnalyticsPdfGenerator {
             ${multiSectorTransporters.map(mt => `
             <div style="background:#FFFBEB;border:1px solid #FDE68A;border-left:3.5px solid #D97706;border-radius:5px;padding:7px 10px;margin-bottom:7px;font-size:7.4pt;">
                 <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:3px;">
-                    <strong style="color:#92400E;font-size:7.8pt;">⚠️ बहु-सेक्टर क्षमता समीक्षा: ${mt.transporter} (${mt.sectorsCount} सेक्टर प्रभार)</strong>
+                    <strong style="color:#92400E;font-size:7.8pt;">⚠️ बहु-सेक्टर क्षमता समीक्षा: ${escapeHtml(mt.transporter)} (${escapeHtml(mt.sectorsCount)} सेक्टर प्रभार)</strong>
                     <span class="sla-tag sla-72">SLA: 72h क्षमता वृद्धि</span>
                 </div>
                 <div style="color:#78350F;line-height:1.4;">
                     • <strong>कुल लंबित भार:</strong> ${mt.remaining.toLocaleString('en-IN',{maximumFractionDigits:1})} Qt (उठाव: ${(mt.liftPct*100).toFixed(1)}% | आवंटन: ${mt.allocation.toLocaleString('en-IN',{maximumFractionDigits:1})} Qt) — <em>जिले का सबसे भारी लंबित दायित्व</em>。<br/>
-                    • <strong>सेक्टर विभाजन:</strong> ${(mt.sectorsData || []).map(sd => `${sd.sectorName} (${sd.block}: ${(sd.liftPct*100).toFixed(1)}% उठाव, ${sd.remaining.toFixed(1)} Qt लंबित)`).join(' | ')}<br/>
+                    • <strong>सेक्टर विभाजन:</strong> ${(mt.sectorsData || []).map(sd => `${escapeHtml(sd.sectorName)} (${escapeHtml(sd.block)}: ${(sd.liftPct*100).toFixed(1)}% उठाव, ${sd.remaining.toFixed(1)} Qt लंबित)`).join(' | ')}<br/>
                     • <strong>प्रबंधकीय निर्देश:</strong> एक ही ठेकेदार पर दो अलग-अलग विकासखंडों का भार होने से फेरे विलंबित हो रहे हैं। 72 घंटे में 1 अतिरिक्त वाहन अनुबंध कर उठाव गति 50% से ऊपर लाएं।
                 </div>
             </div>`).join('')}
@@ -513,8 +534,8 @@ class AdvancedAnalyticsPdfGenerator {
                 <div style="display:grid;grid-template-columns:repeat(3, 1fr);gap:6px;font-size:7.2pt;color:#7F1D1D;">
                     ${lowLiftingTransporters.map(t => `
                     <div style="background:#FFFFFF;border:1px solid #FECACA;border-radius:4px;padding:4px 6px;">
-                        <strong>${t.transporter}</strong><br/>
-                        ${t.sectorsList}: <span style="font-weight:800;color:#DC2626;">${(t.liftPct*100).toFixed(1)}%</span><br/>
+                        <strong>${escapeHtml(t.transporter)}</strong><br/>
+                        ${escapeHtml(t.sectorsList)}: <span style="font-weight:800;color:#DC2626;">${(t.liftPct*100).toFixed(1)}%</span><br/>
                         लंबित: ${t.remaining.toFixed(1)} Qt
                     </div>`).join('')}
                 </div>
@@ -524,7 +545,7 @@ class AdvancedAnalyticsPdfGenerator {
             <div style="background:#ECFDF5;border:1px solid #A7F3D0;border-left:3.5px solid #059669;border-radius:5px;padding:6px 10px;font-size:7.4pt;display:flex;justify-content:space-between;align-items:center;">
                 <div>
                     <strong style="color:#065F46;">✅ सामान्य व उत्कृष्ट निष्पादक:</strong>
-                    <span style="color:#047857;">जिले के ${normalPerformers.count} परिवहनकर्ता (अभिषेक मालवीय 66.7%, अंकित राठौर 65.7%, दिनेश लिखितकर 64.8%, मुकेश राठौर 57.4%) संतोषजनक प्रगति पर हैं।</span>
+                    <span style="color:#047857;">जिले के ${escapeHtml(normalPerformers.count)} परिवहनकर्ता (अभिषेक मालवीय 66.7%, अंकित राठौर 65.7%, दिनेश लिखितकर 64.8%, मुकेश राठौर 57.4%) संतोषजनक प्रगति पर हैं।</span>
                 </div>
                 <span class="badge badge-excellent">Normal Benchmark</span>
             </div>
@@ -542,7 +563,7 @@ class AdvancedAnalyticsPdfGenerator {
             <div class="top-bar">
                 <div>
                     <div class="top-bar-title">MPSCSC — District Office Betul</div>
-                    <div class="top-bar-sub">Executive Decision Dashboard &nbsp;|&nbsp; ${reportPeriod}</div>
+                    <div class="top-bar-sub">Executive Decision Dashboard &nbsp;|&nbsp; ${escapeHtml(reportPeriod)}</div>
                 </div>
                 <div class="top-bar-tag">POS Integrity Audit</div>
             </div>
@@ -594,15 +615,15 @@ class AdvancedAnalyticsPdfGenerator {
                     <tr>
                         <td style="text-align:center;font-weight:700;">#${idx + 1}</td>
                         <td>
-                            <strong>${m.sectorName}</strong><br/>
-                            <span style="font-size:6.8pt;color:#64748B;">${m.block} · ${m.transporter}</span>
+                            <strong>${escapeHtml(m.sectorName)}</strong><br/>
+                            <span style="font-size:6.8pt;color:#64748B;">${escapeHtml(m.block)} · ${escapeHtml(m.transporter)}</span>
                         </td>
                         <td style="text-align:center;">${(m.dispatchPct*100).toFixed(1)}%</td>
                         <td style="text-align:center;">${(m.posReceiptPct*100).toFixed(1)}%</td>
                         <td style="text-align:center;font-weight:800;color:#DC2626;">+${m.posGapPP.toFixed(1)}%</td>
-                        <td style="font-size:7.2pt;color:#334155;">${m.nature}</td>
-                        <td style="font-size:7.2pt;color:#0F172A;">${m.action}</td>
-                        <td style="text-align:center;"><span class="sla-tag ${m.sla==='24h'?'sla-24':'sla-48'}">${m.sla}</span></td>
+                        <td style="font-size:7.2pt;color:#334155;">${escapeHtml(m.nature)}</td>
+                        <td style="font-size:7.2pt;color:#0F172A;">${escapeHtml(m.action)}</td>
+                        <td style="text-align:center;"><span class="sla-tag ${m.sla==='24h'?'sla-24':'sla-48'}">${escapeHtml(m.sla)}</span></td>
                     </tr>`).join('')}
                 </tbody>
             </table>
@@ -620,7 +641,7 @@ class AdvancedAnalyticsPdfGenerator {
             <div class="top-bar">
                 <div>
                     <div class="top-bar-title">MPSCSC — District Office Betul</div>
-                    <div class="top-bar-sub">Executive Decision Dashboard &nbsp;|&nbsp; ${reportPeriod}</div>
+                    <div class="top-bar-sub">Executive Decision Dashboard &nbsp;|&nbsp; ${escapeHtml(reportPeriod)}</div>
                 </div>
                 <div class="top-bar-tag">Appendix &amp; Systems</div>
             </div>
@@ -652,16 +673,16 @@ class AdvancedAnalyticsPdfGenerator {
                 <tbody>
                     ${computed.sectors.map(s => `
                     <tr>
-                        <td style="text-align:center;font-weight:700;padding:2px 3px;">#${s.districtRank}</td>
-                        <td style="padding:2px 3px;">${s.block}</td>
-                        <td style="font-weight:600;padding:2px 3px;">${s.sectorName}</td>
+                        <td style="text-align:center;font-weight:700;padding:2px 3px;">#${escapeHtml(s.districtRank)}</td>
+                        <td style="padding:2px 3px;">${escapeHtml(s.block)}</td>
+                        <td style="font-weight:600;padding:2px 3px;">${escapeHtml(s.sectorName)}</td>
                         <td style="text-align:right;padding:2px 3px;">${s.allocation.toFixed(1)}</td>
                         <td style="text-align:right;padding:2px 3px;">${s.dispatch.toFixed(1)}</td>
                         <td style="text-align:center;font-weight:700;color:${s.liftPct>=0.50?'#059669':(s.liftPct>=0.30?'#D97706':'#DC2626')};padding:2px 3px;">${(s.liftPct*100).toFixed(1)}%</td>
                         <td style="text-align:center;padding:2px 3px;">${(s.posReceiptPct*100).toFixed(1)}%</td>
                         <td style="text-align:center;${Math.abs(s.posGapPP)>15?'color:#DC2626;font-weight:700;':''};padding:2px 3px;">${s.posGapPP>0?'+':''}${s.posGapPP.toFixed(1)}%</td>
-                        <td style="text-align:center;padding:2px 3px;"><span class="badge badge-${s.riskTier.toLowerCase()}">${s.riskTierHindi}</span></td>
-                        <td style="font-size:6.5pt;padding:2px 3px;">${s.transporter}</td>
+                        <td style="text-align:center;padding:2px 3px;"><span class="badge badge-${safeTierClass(s.riskTier)}">${escapeHtml(s.riskTierHindi)}</span></td>
+                        <td style="font-size:6.5pt;padding:2px 3px;">${escapeHtml(s.transporter)}</td>
                     </tr>`).join('')}
                     <!-- Total District Row -->
                     <tr style="background:#ECFDF5;font-weight:800;border-top:1.5px solid #059669;">
@@ -673,7 +694,7 @@ class AdvancedAnalyticsPdfGenerator {
                         <td style="text-align:center;color:#DC2626;padding:3px;">${(computed.kpis.districtLiftPct*100).toFixed(1)}%</td>
                         <td style="text-align:center;padding:3px;">${(computed.kpis.avgPosReceiptPct*100).toFixed(1)}%</td>
                         <td style="text-align:center;padding:3px;">+${((computed.kpis.districtLiftPct - computed.kpis.avgPosReceiptPct)*100).toFixed(1)}%</td>
-                        <td style="text-align:center;padding:3px;">${computed.kpis.criticalSectorsCount} गंभीर</td>
+                        <td style="text-align:center;padding:3px;">${escapeHtml(computed.kpis.criticalSectorsCount)} गंभीर</td>
                         <td style="font-size:6.5pt;padding:3px;">21 परिवहनकर्ता</td>
                     </tr>
                 </tbody>
@@ -735,6 +756,7 @@ class AdvancedAnalyticsPdfGenerator {
                 args: ['--no-sandbox', '--disable-setuid-sandbox', '--disable-dev-shm-usage']
             });
             const page = await browser.newPage();
+            await configurePdfPageSecurity(page, { allowGoogleFonts: true, allowScripts: false });
             await page.setContent(html, { waitUntil: 'networkidle0' });
             const pdfBuffer = await page.pdf({
                 format: 'A4',

@@ -2,6 +2,7 @@ const puppeteer = require('puppeteer');
 const path = require('path');
 const fs = require('fs');
 const { v4: uuidv4 } = require('uuid');
+const { escapeHtml, configurePdfPageSecurity } = require('../utils/security');
 
 class WelfarePDFGenerator {
     getMonthNameHindi(month) {
@@ -18,7 +19,7 @@ class WelfarePDFGenerator {
 
         // Aggregate totals per grain
         let totWheatAllot = 0, totWheatDisp = 0, totWheatRec = 0;
-        let totRiceAllot  = 0, totRiceDisp  = 0, totRiceRec  = 0;
+        let totRiceAllot = 0, totRiceDisp = 0, totRiceRec = 0;
 
         // Per-sector grain aggregation — use sector-level totals directly from data processor
         const sectorGrains = sectors.map(s => {
@@ -33,17 +34,17 @@ class WelfarePDFGenerator {
             // Fallback to summing shops if sector-level metrics are missing
             if (wA === 0 && wD === 0 && rA === 0 && rD === 0 && (s.shops && s.shops.length > 0)) {
                 (s.shops || []).forEach(shop => {
-                    wA += shop.wheatAllotted    || 0;
-                    wD += shop.wheatDispatched  || 0;
-                    wR += shop.wheatReceived    || 0;
-                    rA += shop.riceAllotted     || 0;
-                    rD += shop.riceDispatched   || 0;
-                    rR += shop.riceReceived     || 0;
+                    wA += shop.wheatAllotted || 0;
+                    wD += shop.wheatDispatched || 0;
+                    wR += shop.wheatReceived || 0;
+                    rA += shop.riceAllotted || 0;
+                    rD += shop.riceDispatched || 0;
+                    rR += shop.riceReceived || 0;
                 });
             }
 
             totWheatAllot += wA; totWheatDisp += wD; totWheatRec += wR;
-            totRiceAllot  += rA; totRiceDisp  += rD; totRiceRec  += rR;
+            totRiceAllot += rA; totRiceDisp += rD; totRiceRec += rR;
             return { ...s, wA, wD, wR, rA, rD, rR };
         });
 
@@ -59,10 +60,10 @@ class WelfarePDFGenerator {
             rows += `
                 <tr>
                     <td class="nowrap">${i + 1}</td>
-                    <td>${s.block || 'बैतूल'}</td>
-                    <td>${s.block || ''}</td>
+                    <td>${escapeHtml(s.issueCenter || s.block || 'बैतूल')}</td>
+                    <td>${escapeHtml(s.block || '')}</td>
                     <td class="nowrap">${shopCount}</td>
-                    <td>${s.sectorName || ''}</td>
+                    <td>${escapeHtml(s.sectorName || '')}</td>
                     <td class="nowrap">${fmt(s.wA)}</td>
                     <td class="nowrap">${fmt(s.wD)}</td>
                     <td class="nowrap">${pct(s.wD, s.wA)}</td>
@@ -73,8 +74,8 @@ class WelfarePDFGenerator {
                     <td class="nowrap">${pct(s.rD, s.rA)}</td>
                     <td class="nowrap">${fmt(s.rR)}</td>
                     <td class="nowrap">${pct(s.rR, s.rA)}</td>
-                    <td>${s.transporter || ''}</td>
-                    <td class="nowrap">${s.mobileNumber || ''}</td>
+                    <td>${escapeHtml(s.transporter || '')}</td>
+                    <td class="nowrap">${escapeHtml(s.mobileNumber || '')}</td>
                 </tr>`;
         });
 
@@ -144,8 +145,8 @@ class WelfarePDFGenerator {
         </head>
         <body>
             <h2>म०प्र० स्टेट सिविल सप्लाईज़ कार्पो लि० जिला कार्यालय बैतूल</h2>
-            <h3>कल्याणकारी संस्थाएं (Welfare) खाद्यान्न माह ${monthName} ${year} आवंटन / उठाव / रिसिविंग</h3>
-            <h4>दिनांक: ${dateStr} समय: ${timeStr}</h4>
+            <h3>कल्याणकारी संस्थाएं (Welfare) खाद्यान्न माह ${escapeHtml(monthName)} ${escapeHtml(year)} आवंटन / उठाव / रिसिविंग</h3>
+            <h4>दिनांक: ${escapeHtml(dateStr)} समय: ${escapeHtml(timeStr)}</h4>
             <table>
                 <colgroup>
                     <col class="c1"><col class="c2"><col class="c3"><col class="c_shop"><col class="c4">
@@ -185,7 +186,7 @@ class WelfarePDFGenerator {
 
         const browser = await puppeteer.launch({
             headless: 'new',
-            args: ['--no-sandbox', '--disable-setuid-sandbox']
+            args: ['--no-sandbox', '--disable-setuid-sandbox', '--disable-dev-shm-usage', '--disable-gpu']
         });
 
         const reportsDir = path.join(__dirname, '../../reports');
@@ -194,17 +195,22 @@ class WelfarePDFGenerator {
         }
 
         const monthNameStr = this.getMonthName(month);
-        const filename = `Welfare_Report_${monthNameStr}_${year}_${uuidv4().substring(0,8)}.pdf`;
+        const filename = `Welfare_Report_${monthNameStr}_${year}_${uuidv4().substring(0, 8)}.pdf`;
         const filepath = path.join(reportsDir, filename);
 
         try {
             const page = await browser.newPage();
-            await page.setContent(htmlContent, { waitUntil: 'networkidle0' });
+            await configurePdfPageSecurity(page, { allowGoogleFonts: false, allowScripts: false });
+            try {
+                await page.setContent(htmlContent, { waitUntil: 'networkidle0', timeout: 15000 });
+            } catch (_) {
+                await page.setContent(htmlContent, { waitUntil: 'domcontentloaded', timeout: 15000 });
+            }
             await page.pdf({ path: filepath, format: 'A4', landscape: true, printBackground: true, preferCSSPageSize: true });
             await browser.close();
             return { filename, filepath };
         } catch (error) {
-            await browser.close().catch(() => {});
+            await browser.close().catch(() => { });
             throw error;
         }
     }

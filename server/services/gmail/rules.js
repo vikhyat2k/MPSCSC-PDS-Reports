@@ -6,6 +6,8 @@
  * MPSCSC Supervision Portal
  */
 
+const { extractEmailAddress } = require('../../utils/security');
+
 // Default government department profiles & sender rules
 const DEFAULT_DEPARTMENT_RULES = [
   {
@@ -110,19 +112,24 @@ function isNoiseEmail(sender = '', subject = '') {
  */
 function evaluateTriageRules({ sender = '', subject = '', body = '' }, customRules = []) {
   const combinedText = `${subject} ${body}`.toLowerCase();
-  const senderLower = sender.toLowerCase();
+  const senderEmail = extractEmailAddress(sender);
 
   const rulesToEvaluate = (customRules && customRules.length > 0)
     ? customRules
     : DEFAULT_DEPARTMENT_RULES;
 
   for (const rule of rulesToEvaluate) {
-    // Check sender domains
-    const domainMatch = rule.domainPatterns.some(pattern => {
-      if (pattern.startsWith('@')) {
-        return senderLower.includes(pattern.toLowerCase());
+    // Check verified sender email address (never spoofable display names)
+    const domainMatch = Boolean(senderEmail) && rule.domainPatterns.some(pattern => {
+      const pLower = String(pattern || '').toLowerCase();
+      if (!pLower) return false;
+      if (pLower.startsWith('@')) {
+        return senderEmail.endsWith(pLower);
       }
-      return senderLower.includes(pattern.toLowerCase());
+      if (pLower.includes('@')) {
+        return senderEmail === pLower;
+      }
+      return senderEmail.includes(pLower);
     });
 
     // Check keyword presence in subject or body

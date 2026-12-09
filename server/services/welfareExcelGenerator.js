@@ -2,6 +2,7 @@ const ExcelJS = require('exceljs');
 const path = require('path');
 const fs = require('fs');
 const { v4: uuidv4 } = require('uuid');
+const { sanitizeSpreadsheetCell } = require('../utils/security');
 
 class WelfareExcelGenerator {
     getMonthNameHindi(month) {
@@ -59,13 +60,13 @@ class WelfareExcelGenerator {
 
             worksheet.addRow([
                 i + 1,
-                'बैतूल',
-                sector.block || '',
-                sector.sectorName || '',
+                sanitizeSpreadsheetCell(sector.block || 'बैतूल'),
+                sanitizeSpreadsheetCell(sector.block || ''),
+                sanitizeSpreadsheetCell(sector.sectorName || ''),
                 parseFloat(wA.toFixed(2)), parseFloat(wD.toFixed(2)), pct(wD, wA), parseFloat(wR.toFixed(2)), pct(wR, wA),
                 parseFloat(rA.toFixed(2)), parseFloat(rD.toFixed(2)), pct(rD, rA), parseFloat(rR.toFixed(2)), pct(rR, rA),
-                sector.transporter || '',
-                sector.mobileNumber || ''
+                sanitizeSpreadsheetCell(sector.transporter || ''),
+                sanitizeSpreadsheetCell(sector.mobileNumber || '')
             ]);
         });
 

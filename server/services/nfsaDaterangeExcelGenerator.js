@@ -2,6 +2,7 @@ const ExcelJS = require('exceljs');
 const path = require('path');
 const fs = require('fs');
 const { v4: uuidv4 } = require('uuid');
+const { sanitizeSpreadsheetCell } = require('../utils/security');
 
 class NFSADaterangeExcelGenerator {
     getMonthNameHindi(month) {
@@ -55,12 +56,12 @@ class NFSADaterangeExcelGenerator {
                 worksheet.addRow([
                     i + 1,
                     'बैतूल',
-                    sector.block || '',
+                    sanitizeSpreadsheetCell(sector.block || ''),
                     shopCount,
-                    sector.sectorName,
+                    sanitizeSpreadsheetCell(sector.sectorName || ''),
                     parseFloat((sector.dispatch || 0).toFixed(2)),
-                    sector.transporter || '',
-                    sector.mobileNumber || ''
+                    sanitizeSpreadsheetCell(sector.transporter || ''),
+                    sanitizeSpreadsheetCell(sector.mobileNumber || '')
                 ]);
             });
 

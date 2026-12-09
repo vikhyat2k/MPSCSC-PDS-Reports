@@ -1,4 +1,5 @@
 const ExcelJS = require('exceljs');
+const { sanitizeSpreadsheetCell } = require('../../utils/security');
 
 class AdvancedAnalyticsExcelGenerator {
     /**
@@ -103,8 +104,8 @@ class AdvancedAnalyticsExcelGenerator {
             const tierFormula = `IF(G${rowIdx}>=0.95,"Excellent",IF(G${rowIdx}>=0.85,"Good",IF(G${rowIdx}>=0.70,"Watch","Critical")))`;
 
             row.getCell(1).value = sec.srNo;
-            row.getCell(2).value = sec.block;
-            row.getCell(3).value = sec.sectorName;
+            row.getCell(2).value = sanitizeSpreadsheetCell(sec.block);
+            row.getCell(3).value = sanitizeSpreadsheetCell(sec.sectorName);
             row.getCell(4).value = sec.shopsCount;
             row.getCell(5).value = sec.allocation;
             row.getCell(6).value = sec.dispatch;
@@ -114,8 +115,8 @@ class AdvancedAnalyticsExcelGenerator {
             row.getCell(10).value = { formula: remFormula };
             row.getCell(11).value = { formula: tierFormula };
             // District Rank formula dynamically filled after finding total rows
-            row.getCell(13).value = sec.transporter;
-            row.getCell(14).value = sec.mobile;
+            row.getCell(13).value = sanitizeSpreadsheetCell(sec.transporter);
+            row.getCell(14).value = sanitizeSpreadsheetCell(sec.mobile);
 
             // Formats
             row.getCell(4).numberFormat = '#,##0';
@@ -369,7 +370,7 @@ class AdvancedAnalyticsExcelGenerator {
             const remFormula = `D${bRowIdx}-E${bRowIdx}`;
 
             row.getCell(1).value = idx + 1;
-            row.getCell(2).value = b.block;
+            row.getCell(2).value = sanitizeSpreadsheetCell(b.block);
             row.getCell(3).value = { formula: countFormula };
             row.getCell(4).value = { formula: allocFormula };
             row.getCell(5).value = { formula: dispFormula };
@@ -473,8 +474,8 @@ class AdvancedAnalyticsExcelGenerator {
             const remarkFormula = `IF(ISNUMBER(SEARCH(",", C${tRowIdx})), "एकाधिक सेक्टर — क्षमता जांचें / Multiple sectors — verify capacity", "सामान्य / Normal")`;
 
             row.getCell(1).value = idx + 1;
-            row.getCell(2).value = t.transporter;
-            row.getCell(3).value = t.sectorsList || '-';
+            row.getCell(2).value = sanitizeSpreadsheetCell(t.transporter);
+            row.getCell(3).value = sanitizeSpreadsheetCell(t.sectorsList || '-');
             row.getCell(4).value = { formula: allocFormula };
             row.getCell(5).value = { formula: dispFormula };
             row.getCell(6).value = { formula: liftFormula };
@@ -546,13 +547,13 @@ class AdvancedAnalyticsExcelGenerator {
             const row = wsAction.getRow(aRowIdx);
 
             row.getCell(1).value = idx + 1;
-            row.getCell(2).value = ap.sectorName;
-            row.getCell(3).value = ap.block;
+            row.getCell(2).value = sanitizeSpreadsheetCell(ap.sectorName);
+            row.getCell(3).value = sanitizeSpreadsheetCell(ap.block);
             row.getCell(4).value = ap.liftPct;
             row.getCell(5).value = ap.remaining;
-            row.getCell(6).value = ap.riskTierHindi || ap.riskTier;
-            row.getCell(7).value = ap.transporterInfo;
-            row.getCell(8).value = ap.recommendedAction;
+            row.getCell(6).value = sanitizeSpreadsheetCell(ap.riskTierHindi || ap.riskTier);
+            row.getCell(7).value = sanitizeSpreadsheetCell(ap.transporterInfo);
+            row.getCell(8).value = sanitizeSpreadsheetCell(ap.recommendedAction);
 
             row.getCell(4).numberFormat = '0.00%';
             row.getCell(5).numberFormat = '#,##0.00';

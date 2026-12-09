@@ -1,6 +1,7 @@
 
 const fs = require('fs');
 const path = require('path');
+const { isScmPortalUrl } = require('../utils/security');
 
 // Lazy-loaded heavy dependencies to ensure instantaneous server startup (<300ms vs 90s)
 let _puppeteer = null;
@@ -37,7 +38,7 @@ function getTesseract() {
  */
 class SCMScraper {
   constructor() {
-    this.VERSION = '1.0.8'; // Bump version: handle portal offline/refused connections gracefully
+    this.VERSION = '1.0.9'; // Bump version: resilient navigation with automated retry on transient connection drops
     this.browser = null;
     this.page = null;
     this.ocrWorker = null;
@@ -53,6 +54,16 @@ class SCMScraper {
     if (!fs.existsSync(this.logsDir)) {
       fs.mkdirSync(this.logsDir, { recursive: true });
       console.log('✅ Created logs directory');
+    }
+
+    this.liftingAdjustments = [];
+    try {
+      const adjPath = path.join(__dirname, '../../config/lifting-adjustments.json');
+      if (fs.existsSync(adjPath)) {
+        this.liftingAdjustments = JSON.parse(fs.readFileSync(adjPath, 'utf8'));
+      }
+    } catch (e) {
+      console.error('Could not load lifting-adjustments.json in SCMScraper', e);
     }
   }
 
@@ -77,20 +88,20 @@ class SCMScraper {
         body: JSON.stringify({ key: apiKey, method: 'base64', body: base64Image, json: 1 })
       });
       const submitData = await submitRes.json();
-      
+
       if (submitData.status !== 1) {
         console.error('   ❌ 2Captcha Error:', submitData.request);
         return null;
       }
-      
+
       const captchaId = submitData.request;
       console.log(`   ⏳ CAPTCHA submitted. ID: ${captchaId}. Waiting for solution...`);
-      
+
       for (let i = 0; i < 20; i++) {
         await new Promise(r => setTimeout(r, 5000));
         const pollRes = await fetch(`https://2captcha.com/res.php?key=${apiKey}&action=get&id=${captchaId}&json=1`);
         const pollData = await pollRes.json();
-        
+
         if (pollData.status === 1) {
           console.log(`   ✅ 2Captcha Solved: "${pollData.request}"`);
           return pollData.request;
@@ -99,7 +110,7 @@ class SCMScraper {
           return null;
         }
       }
-      
+
       console.log('   ⚠️ 2Captcha Timed out waiting for solution.');
       return null;
     } catch (err) {
@@ -135,10 +146,13 @@ class SCMScraper {
   async refreshCaptchaImage() {
     console.log('🔄 Reloading page to generate fresh CAPTCHA...');
     try {
-      const activeUser = this.username || process.env.SCM_USERNAME || 'dm_447';
-      const activePass = this.password || process.env.SCM_PASSWORD || 'dmnan@2026';
+      const activeUser = this.username || process.env.SCM_USERNAME || '';
+      const activePass = this.password || process.env.SCM_PASSWORD || '';
+      if (!activeUser || !activePass) {
+        throw new Error('SCM_CREDENTIALS_MISSING: Configure SCM_USERNAME and SCM_PASSWORD in environment settings.');
+      }
 
-      await this.page.goto(this.baseURL, { waitUntil: 'domcontentloaded', timeout: 60000 });
+      await this.navigateResiliently(this.baseURL, { waitUntil: 'domcontentloaded', timeout: 45000 }, 3);
       await this.fillFieldReliably(
         ['input[name="userName"]', 'input[name="username"]', 'input[type="text"]'],
         activeUser, 'Username'
@@ -162,8 +176,11 @@ class SCMScraper {
     if (!captchaCode) return false;
     console.log(`⌨️ [Manual CAPTCHA] Submitting user code: "${captchaCode}"...`);
     try {
-      const activeUser = this.username || process.env.SCM_USERNAME || 'dm_447';
-      const activePass = this.password || process.env.SCM_PASSWORD || 'dmnan@2026';
+      const activeUser = this.username || process.env.SCM_USERNAME || '';
+      const activePass = this.password || process.env.SCM_PASSWORD || '';
+      if (!activeUser || !activePass) {
+        throw new Error('SCM_CREDENTIALS_MISSING: Configure SCM_USERNAME and SCM_PASSWORD in environment settings.');
+      }
 
       console.log(`👤 Using credentials for SCM login: "${activeUser}"`);
 
@@ -212,14 +229,14 @@ class SCMScraper {
       }
 
       await captchaInput.click({ clickCount: 3 });
-      await this.page.keyboard.press('Backspace').catch(() => {});
+      await this.page.keyboard.press('Backspace').catch(() => { });
       await captchaInput.type(captchaCode.trim(), { delay: 60 });
 
       // Force framework events
       await this.page.evaluate((el) => {
         el.dispatchEvent(new Event('input', { bubbles: true }));
         el.dispatchEvent(new Event('change', { bubbles: true }));
-      }, captchaInput).catch(() => {});
+      }, captchaInput).catch(() => { });
 
       // 3. Click Login / Submit button
       const submitSelectors = [
@@ -266,7 +283,7 @@ class SCMScraper {
           } else if (document.forms && document.forms[0]) {
             document.forms[0].submit();
           }
-        }).catch(() => {});
+        }).catch(() => { });
         await new Promise(r => setTimeout(r, 2000));
       }
 
@@ -278,7 +295,7 @@ class SCMScraper {
         return true;
       } else {
         console.log('❌ Manual CAPTCHA Login Failed (Portal rejected code or credentials).');
-        await this.screenshot('manual_captcha_failed.png').catch(() => {});
+        await this.screenshot('manual_captcha_failed.png').catch(() => { });
         return false;
       }
     } catch (err) {
@@ -416,19 +433,19 @@ class SCMScraper {
         const thresholdList = [140, 160, 120, 150, 170, 130, 180, 110];
         const currentThresh = thresholdList[(attempt - 1) % thresholdList.length];
 
-        jimpImg.scan(function(x, y, idx) {
+        jimpImg.scan(function (x, y, idx) {
           const r = this.bitmap.data[idx];
           const g = this.bitmap.data[idx + 1];
           const b = this.bitmap.data[idx + 2];
           const gray = Math.round(0.299 * r + 0.587 * g + 0.114 * b);
           const bin = gray < currentThresh ? 0 : 255;
-          this.bitmap.data[idx]     = bin;
+          this.bitmap.data[idx] = bin;
           this.bitmap.data[idx + 1] = bin;
           this.bitmap.data[idx + 2] = bin;
         });
 
         const processedBuffer = await jimpImg.getBuffer('image/png');
-        
+
         // Debug: save the processed CAPTCHA image
         const debugPath = path.join(this.logsDir, `captcha_processed_${attempt}.png`);
         fs.writeFileSync(debugPath, processedBuffer);
@@ -486,7 +503,7 @@ class SCMScraper {
             const { data } = await this.ocrWorker.recognize(processedBuffer);
             const cleaned = data.text.replace(/[^a-zA-Z0-9]/g, '').trim();
             console.log(`   OCR PSM${psm}: "${cleaned}" (Conf: ${data.confidence})`);
-            
+
             if (cleaned.length >= 4 && cleaned.length <= 8 && data.confidence > bestConfidence) {
               bestResult = cleaned;
               bestConfidence = data.confidence;
@@ -508,14 +525,14 @@ class SCMScraper {
         if (!bestResult || bestResult.length < 3) {
           console.log('⚠️ OCR result too short, reloading page for fresh CAPTCHA...');
           try {
-            await this.page.goto(this.baseURL, { waitUntil: 'domcontentloaded', timeout: 60000 });
+            await this.navigateResiliently(this.baseURL, { waitUntil: 'domcontentloaded', timeout: 45000 }, 3);
             await this.fillFieldReliably(
               ['input[name="userName"]', 'input[name="username"]', 'input[type="text"]'],
-              process.env.SCM_USERNAME || '', 'Username'
+              this.username || process.env.SCM_USERNAME || '', 'Username'
             );
             await this.fillFieldReliably(
               ['input[name="password"]', 'input[type="password"]'],
-              process.env.SCM_PASSWORD || '', 'Password'
+              this.password || process.env.SCM_PASSWORD || '', 'Password'
             );
           } catch (reloadErr) {
             console.log('   ⚠️ Page reload failed:', reloadErr.message);
@@ -606,11 +623,11 @@ class SCMScraper {
             console.log('   🔁 Username/password field was cleared by the portal — refilling before retry...');
             await this.fillFieldReliably(
               ['input[name="userName"]', 'input[name="username"]', 'input[type="text"]'],
-              process.env.SCM_USERNAME || '', 'Username'
+              this.username || process.env.SCM_USERNAME || '', 'Username'
             );
             await this.fillFieldReliably(
               ['input[name="password"]', 'input[type="password"]'],
-              process.env.SCM_PASSWORD || '', 'Password'
+              this.password || process.env.SCM_PASSWORD || '', 'Password'
             );
           }
 
@@ -646,15 +663,15 @@ class SCMScraper {
         if (!loginSuccess) {
           console.log('❌ All variants failed. Reloading login page for fresh CAPTCHA...');
           try {
-            await this.page.goto(this.baseURL, { waitUntil: 'domcontentloaded', timeout: 60000 });
+            await this.navigateResiliently(this.baseURL, { waitUntil: 'domcontentloaded', timeout: 45000 }, 3);
             // Re-enter credentials
             await this.fillFieldReliably(
               ['input[name="userName"]', 'input[name="username"]', 'input[type="text"]'],
-              process.env.SCM_USERNAME || '', 'Username'
+              this.username || process.env.SCM_USERNAME || '', 'Username'
             );
             await this.fillFieldReliably(
               ['input[name="password"]', 'input[type="password"]'],
-              process.env.SCM_PASSWORD || '', 'Password'
+              this.password || process.env.SCM_PASSWORD || '', 'Password'
             );
           } catch (reloadErr) {
             console.log('   ⚠️ Page reload failed:', reloadErr.message);
@@ -687,40 +704,45 @@ class SCMScraper {
 
       console.log(`🚀 Launching browser (Headless: ${headless})...`);
       const puppeteer = getPuppeteer();
+      const browserArgs = [
+        '--no-sandbox',
+        '--disable-setuid-sandbox',
+        '--disable-dev-shm-usage',
+        '--disable-accelerated-2d-canvas',
+        '--disable-gpu',
+        '--hide-scrollbars',
+        '--mute-audio',
+        '--disable-blink-features=AutomationControlled',
+        '--disable-http2',
+        '--enable-features=NetworkService,NetworkServiceInProcess'
+      ];
+      if (isScmPortalUrl(this.baseURL)) {
+        browserArgs.push('--ignore-certificate-errors');
+      }
       this.browser = await puppeteer.launch({
         headless: headless ? 'new' : false,
-        args: [
-          '--no-sandbox',
-          '--disable-setuid-sandbox',
-          '--disable-dev-shm-usage',
-          '--disable-accelerated-2d-canvas',
-          '--disable-gpu',
-          '--hide-scrollbars',
-          '--mute-audio',
-          '--disable-blink-features=AutomationControlled',
-          '--ignore-certificate-errors'
-        ],
+        args: browserArgs,
         defaultViewport: { width: 1366, height: 768 },
         protocolTimeout: 300000 // 5 minutes timeout for CDP connections
       });
     }
 
     this.page = await this.browser.newPage();
-    
+
     // Auto-dismiss any javascript alerts to prevent Puppeteer from hanging (crucial for invalid CAPTCHA alerts)
     this.page.on('dialog', async dialog => {
       console.log('⚠️ Handled alert dialog:', dialog.message());
-      await dialog.accept().catch(() => {});
+      await dialog.accept().catch(() => { });
     });
-    
+
     // Set a modern User-Agent to avoid bot detection
     await this.page.setUserAgent('Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/121.0.0.0 Safari/537.36');
-    
+
     // Inject mock function on every navigation to prevent buggy portal scripts from blocking form submissions
     await this.page.evaluateOnNewDocument(() => {
-      window.validateFreeSpace = function() { return true; };
+      window.validateFreeSpace = function () { return true; };
     });
-    
+
     // Add extra headers to look more like a real browser
     await this.page.setExtraHTTPHeaders({
       'Accept-Language': 'en-US,en;q=0.9',
@@ -798,7 +820,7 @@ class SCMScraper {
 
       // Clear any stale/partial value (select-all + type overwrites instead of appending)
       await element.click({ clickCount: 3 });
-      await this.page.keyboard.press('Backspace').catch(() => {});
+      await this.page.keyboard.press('Backspace').catch(() => { });
       await element.type(value, { delay: 100 });
 
       // Force the framework's controlled-input state to sync, the same way
@@ -807,7 +829,7 @@ class SCMScraper {
         el.dispatchEvent(new Event('input', { bubbles: true }));
         el.dispatchEvent(new Event('change', { bubbles: true }));
         el.blur();
-      }, element).catch(() => {});
+      }, element).catch(() => { });
 
       // Verify the DOM actually holds what we typed before trusting it.
       const actualValue = await this.page.evaluate((el) => el.value, element).catch(() => null);
@@ -829,9 +851,11 @@ class SCMScraper {
    */
   async solveWithOCRSpace(base64Image, engine = '2') {
     try {
+      const ocrApiKey = process.env.OCRSPACE_API_KEY;
+      if (!ocrApiKey) return '';
       console.log(`   🌐 Solving CAPTCHA with OCR.space API (Engine ${engine})...`);
       const body = new URLSearchParams();
-      body.append('apikey', process.env.OCRSPACE_API_KEY || 'K88463128788957');
+      body.append('apikey', ocrApiKey);
       body.append('base64Image', base64Image);
       body.append('OCREngine', engine);
       body.append('scale', 'true');
@@ -863,12 +887,80 @@ class SCMScraper {
    * Handles CAPTCHA with automatic retry and manual fallback
    */
   /**
+   * Resilient navigation helper with automated retry for transient connection drops and resets
+   */
+  async navigateResiliently(targetUrl, options = {}, maxAttempts = 4) {
+    const defaultOptions = {
+      waitUntil: 'domcontentloaded',
+      timeout: 45000,
+      ...options
+    };
+
+    let lastError = null;
+    for (let attempt = 1; attempt <= maxAttempts; attempt++) {
+      try {
+        console.log(`🌐 Navigating to ${targetUrl} (Attempt ${attempt}/${maxAttempts})...`);
+        const response = await this.page.goto(targetUrl, defaultOptions);
+        console.log(`✅ Loaded ${targetUrl} (Attempt ${attempt}): HTTP ${response ? response.status() : 'OK'}`);
+        return response;
+      } catch (err) {
+        lastError = err;
+        const msg = String(err.message || '');
+        const isHardOffline = msg.includes('ERR_CONNECTION_REFUSED') ||
+          msg.includes('ERR_NAME_NOT_RESOLVED') ||
+          msg.includes('ERR_ADDRESS_UNREACHABLE') ||
+          msg.includes('ECONNREFUSED');
+
+        const isTransientDrop = msg.includes('ERR_CONNECTION_CLOSED') ||
+          msg.includes('ERR_CONNECTION_RESET') ||
+          msg.includes('ERR_HTTP2_PROTOCOL_ERROR') ||
+          msg.includes('ERR_TIMED_OUT') ||
+          msg.includes('TimeoutError') ||
+          msg.includes('timeout') ||
+          msg.includes('ERR_EMPTY_RESPONSE');
+
+        console.warn(`⚠️ Navigation warning on attempt ${attempt}/${maxAttempts} for ${targetUrl}: ${err.message}`);
+
+        if (attempt < maxAttempts) {
+          const delayMs = attempt * 2000;
+          console.log(`⏳ Waiting ${delayMs}ms before retrying navigation to ${targetUrl}...`);
+          await new Promise(r => setTimeout(r, delayMs));
+        } else {
+          // All primary attempts exhausted
+          const allowHttpFallback = isScmPortalUrl(targetUrl) && process.env.ALLOW_SCM_INSECURE_HTTP === 'true';
+          if (allowHttpFallback && targetUrl.startsWith('https://')) {
+            const altURL = targetUrl.replace('https://', 'http://');
+            console.warn(`⚠️ Retrying fallback URL ${altURL}...`);
+            try {
+              return await this.page.goto(altURL, { waitUntil: 'domcontentloaded', timeout: 45000 });
+            } catch (altErr) {
+              console.error(`Fallback failed: ${altErr.message}`);
+            }
+          }
+
+          if (isHardOffline) {
+            throw new Error(`PORTAL_OFFLINE: The MP SCM portal server (scm.mp.gov.in) is refusing connections (${err.message}). The portal server is likely down for maintenance.`);
+          }
+          if (isTransientDrop) {
+            throw new Error(`PORTAL_TRANSIENT_FAILURE: The portal connection dropped or timed out after ${maxAttempts} attempts (${err.message}). The government server is reachable but experienced network instability.`);
+          }
+          throw err;
+        }
+      }
+    }
+    throw lastError;
+  }
+
+  /**
    * Login to SCM Portal
    * Handles CAPTCHA with automatic retry, cloud optimization, and UI manual fallback
    */
   async login(username, password, maxRetries = 5, onProgress = null, onCaptchaRequired = null) {
-    this.username = username || process.env.SCM_USERNAME || 'dm_447';
-    this.password = password || process.env.SCM_PASSWORD || 'dmnan@2026';
+    this.username = (username || process.env.SCM_USERNAME || '').trim();
+    this.password = (password || process.env.SCM_PASSWORD || '').trim();
+    if (!this.username || !this.password) {
+      throw new Error('SCM_CREDENTIALS_MISSING: Configure SCM_USERNAME and SCM_PASSWORD in environment settings before fetching reports.');
+    }
     username = this.username;
     password = this.password;
 
@@ -876,34 +968,11 @@ class SCMScraper {
     if (typeof onProgress === 'function') onProgress('Navigating to SCM portal...');
 
     try {
-      // Navigate to login page with connection error handling
-      try {
-        await this.page.goto(this.baseURL, {
-          waitUntil: 'domcontentloaded',
-          timeout: 30000
-        });
-      } catch (err) {
-        const isOffline = err.message.includes('ERR_CONNECTION_REFUSED') ||
-                          err.message.includes('ERR_NAME_NOT_RESOLVED') ||
-                          err.message.includes('ERR_ADDRESS_UNREACHABLE') ||
-                          err.message.includes('ECONNREFUSED');
-        if (isOffline) {
-          throw new Error(`PORTAL_OFFLINE: The MP SCM portal server (scm.mp.gov.in) is currently refusing connections (${err.message}). The portal server is likely down for maintenance.`);
-        }
-
-        const altURL = this.baseURL.startsWith('https://')
-          ? this.baseURL.replace('https://', 'http://')
-          : this.baseURL.replace('http://', 'https://');
-        console.warn(`⚠️ Primary navigation warning for ${this.baseURL}: ${err.message}. Retrying with ${altURL}...`);
-        try {
-          await this.page.goto(altURL, {
-            waitUntil: 'domcontentloaded',
-            timeout: 45000
-          });
-        } catch (altErr) {
-          throw new Error(`PORTAL_OFFLINE: Failed to connect to ${this.baseURL} (${err.message}) and ${altURL} (${altErr.message}). The MP SCM government portal appears to be down or unreachable.`);
-        }
-      }
+      // Navigate to login page with resilient automated retries
+      await this.navigateResiliently(this.baseURL, {
+        waitUntil: 'domcontentloaded',
+        timeout: 45000
+      }, 4);
 
       console.log('✅ Page loaded successfully');
       await this.screenshot('01_initial_page.png');
@@ -1159,12 +1228,13 @@ class SCMScraper {
         });
       }).catch(() => false);
 
-      const hasAdminOrWelcome = await this.page.evaluate(() => {
+      const expectedUser = this.username || process.env.SCM_USERNAME || '';
+      const hasAdminOrWelcome = await this.page.evaluate((activeUser) => {
         const txt = document.body ? document.body.innerText : '';
-        return (txt.includes('Welcome') && (txt.includes('dm_447') || txt.includes('Betul') || txt.includes('DM Betul'))) ||
-               txt.includes('Administrator') ||
-               txt.includes('ChangePassword.jsp');
-      }).catch(() => false);
+        return (txt.includes('Welcome') && ((activeUser && txt.includes(activeUser)) || txt.includes('Betul') || txt.includes('DM Betul'))) ||
+          txt.includes('Administrator') ||
+          txt.includes('ChangePassword.jsp');
+      }, expectedUser).catch(() => false);
 
       if (hasLogoutLink || hasAdminOrWelcome || currentUrl.includes('loginsuccess') || currentUrl.includes('home.jsp')) {
         console.log('✅ Authenticated session confirmed (Logout / Welcome / Administrator found)');
@@ -1299,10 +1369,10 @@ class SCMScraper {
           const href = (a.getAttribute('href') || '').toLowerCase();
           const title = (a.getAttribute('title') || '').toLowerCase();
           if (href.includes('mdm') || href.includes('icds') || href.includes('welfare')) return false;
-          return href.includes('dispatch_abstract_dist_int.jsp') || 
-                 href.includes('depot_dispatch_abstract.jsp') ||
-                 title === 'isuue point dispatch abstract' ||
-                 (title === 'dispatch abstract' && !href.includes('mdm') && !href.includes('icds'));
+          return href.includes('dispatch_abstract_dist_int.jsp') ||
+            href.includes('depot_dispatch_abstract.jsp') ||
+            title === 'isuue point dispatch abstract' ||
+            (title === 'dispatch abstract' && !href.includes('mdm') && !href.includes('icds'));
         });
         if (exactDispatchLink) {
           exactDispatchLink.click();
@@ -1329,7 +1399,7 @@ class SCMScraper {
 
       console.log('✅ Clicked Dispatch Abstract');
       await this.page.waitForNavigation({ waitUntil: 'domcontentloaded', timeout: 90000 }).catch(e => {
-          console.warn(`⚠️ Navigation timeout or issue: ${e.message}. Attempting to proceed...`);
+        console.warn(`⚠️ Navigation timeout or issue: ${e.message}. Attempting to proceed...`);
       });
 
       // Final verification that we are on the right page
@@ -1349,7 +1419,7 @@ class SCMScraper {
       if (retries > 1) {
         console.log('🔄 Retrying navigation with full reload...');
         try {
-          await this.page.goto(this.baseURL, { waitUntil: 'domcontentloaded', timeout: 60000 });
+          await this.navigateResiliently(this.baseURL, { waitUntil: 'domcontentloaded', timeout: 45000 }, 3);
           await this.login(process.env.SCM_USERNAME, process.env.SCM_PASSWORD);
         } catch (e) {
           await this.page.reload({ waitUntil: 'networkidle2' });
@@ -1460,12 +1530,12 @@ class SCMScraper {
         const text = (o.text || '').toLowerCase();
         const target = (monthNames[parseInt(targetMonthValue)] || '').toLowerCase();
         const targetHindi = (monthNamesHindi[parseInt(targetMonthValue)] || '').toLowerCase();
-        
-        return text === target || 
-               (target && text.includes(target)) || 
-               (targetHindi && text.includes(targetHindi)) ||
-               o.value === targetMonthValue ||
-               o.value === targetMonthValue.padStart(2, '0');
+
+        return text === target ||
+          (target && text.includes(target)) ||
+          (targetHindi && text.includes(targetHindi)) ||
+          o.value === targetMonthValue ||
+          o.value === targetMonthValue.padStart(2, '0');
       });
 
       if (monthOption) {
@@ -1511,9 +1581,9 @@ class SCMScraper {
         const text = (o.text || '').toLowerCase();
         const target = roType.toLowerCase();
         const targetHindi = (roTypeHindi[roType] || '').toLowerCase();
-        
+
         return text.includes(target) || (targetHindi && text.includes(targetHindi)) ||
-               (o.value && o.value.toLowerCase().includes(target));
+          (o.value && o.value.toLowerCase().includes(target));
       });
 
       if (roOption) {
@@ -1811,17 +1881,17 @@ class SCMScraper {
           }
         }
 
-          // Clear any existing detail table to prevent extracting stale data on timeout
-          await this.page.evaluate(() => {
-            const tables = Array.from(document.querySelectorAll('table'));
-            for (const t of tables) {
-              const txt = t.innerText.toUpperCase();
-              if ((txt.includes('SHOP CODE') || txt.includes('FPS CODE') || txt.includes('SHOP NAME') || 
-                   txt.includes('SHOPS') || txt.includes('ISSUED')) && t.querySelectorAll('tr').length > 5) {
-                  t.remove();
-              }
+        // Clear any existing detail table to prevent extracting stale data on timeout
+        await this.page.evaluate(() => {
+          const tables = Array.from(document.querySelectorAll('table'));
+          for (const t of tables) {
+            const txt = t.innerText.toUpperCase();
+            if ((txt.includes('SHOP CODE') || txt.includes('FPS CODE') || txt.includes('SHOP NAME') ||
+              txt.includes('SHOPS') || txt.includes('ISSUED')) && t.querySelectorAll('tr').length > 5) {
+              t.remove();
             }
-          });
+          }
+        });
 
         // Find and click the issue point link
         const clicked = await this.page.evaluate((name, code, idx) => {
@@ -1852,11 +1922,11 @@ class SCMScraper {
         }, issuePointName, issuePointCode, rowIndex);
 
         if (await this.checkSessionError()) {
-        console.log(`      ⚠️ Session issue detected during detail extraction for ${issuePointName}`);
-        throw new Error('SESSION_LOST_DURING_DETAIL');
-      }
+          console.log(`      ⚠️ Session issue detected during detail extraction for ${issuePointName}`);
+          throw new Error('SESSION_LOST_DURING_DETAIL');
+        }
 
-      await new Promise(r => setTimeout(r, 500));
+        await new Promise(r => setTimeout(r, 500));
 
         if (!clicked) {
           console.log(`⚠️ Link selection failed for ${issuePointName} at index ${rowIndex}`);
@@ -1946,7 +2016,7 @@ class SCMScraper {
           if (!dataTable) {
             const bodyContent = root.body?.innerText || "";
             if (bodyContent.includes("Login Successful") || bodyContent.includes("Welcome to ePos")) {
-               return { error: 'SPLASH_SCREEN_REDIRECT', tableHtml: root.body?.innerHTML };
+              return { error: 'SPLASH_SCREEN_REDIRECT', tableHtml: root.body?.innerHTML };
             }
             return { shops: [], tableHtml: root.body?.innerHTML || "No Body Content" };
           }
@@ -2047,7 +2117,7 @@ class SCMScraper {
         }
 
         if (shopsData.error === 'SPLASH_SCREEN_REDIRECT') {
-           throw new Error('PORTAL_REDIRECTED_TO_SPLASH');
+          throw new Error('PORTAL_REDIRECTED_TO_SPLASH');
         }
 
         const shops = shopsData.shops || [];
@@ -2157,10 +2227,10 @@ class SCMScraper {
         // For 'Portability' and 'Extra', we safely skip zero-value sectors to drastically reduce extraction time (from ~9m to ~3m).
         const expectedDispatch = row.totalDispatch || 0;
         const expectedAllocation = row.totalAllocation || 0;
-        
+
         if (roType !== 'Regular' && expectedDispatch < 0.01 && expectedAllocation < 0.01) {
-            console.log(`[${roType}] ⏭️ Skipping empty sector ${name} (Allocation: ${expectedAllocation}, Dispatch: ${expectedDispatch})`);
-            continue; // Skip the detail page completely
+          console.log(`[${roType}] ⏭️ Skipping empty sector ${name} (Allocation: ${expectedAllocation}, Dispatch: ${expectedDispatch})`);
+          continue; // Skip the detail page completely
         }
 
         let retryAttempt = 0;
@@ -2221,8 +2291,37 @@ class SCMScraper {
 
         if (details) {
           details.forEach(shop => {
-            // Recalculate allocation and dispatch ensuring they never drop undefined
-            extractionData.push({ ...shop, roType, issuePoint: name, issuePointCode: code, month, year });
+            const item = { ...shop, roType, issuePoint: name, issuePointCode: code, month, year };
+            if (this.liftingAdjustments && Array.isArray(this.liftingAdjustments)) {
+              const adj = this.liftingAdjustments.find(a =>
+                String(a.shopCode) === String(shop.shopCode) &&
+                (!a.roType || a.roType === roType) &&
+                (!a.month || a.month === month) &&
+                (!a.year || a.year === year) &&
+                (!a.scheme || a.scheme === 'nfsa')
+              );
+              if (adj) {
+                const rowAlloc = parseFloat(item.allocation || item.nfsaAllocation || 0) || 0;
+                // Only apply adjustment if row has allocation, or adjustment explicitly allows zero alloc
+                if (rowAlloc > 0 || adj.allowZeroAlloc) {
+                  if (adj.dispatch !== undefined) {
+                    item.dispatch = adj.dispatch;
+                    item.nfsaDispatch = adj.dispatch;
+                  }
+                  if (adj.posReceipt !== undefined) {
+                    item.posReceipt = adj.posReceipt;
+                    item.nfsaReceipt = adj.posReceipt;
+                  }
+                  if (adj.dispatchCommodities) {
+                    item.dispatchCommodities = { ...(item.dispatchCommodities || {}), ...adj.dispatchCommodities };
+                  }
+                  if (adj.receivedCommodities) {
+                    item.receivedCommodities = { ...(item.receivedCommodities || {}), ...adj.receivedCommodities };
+                  }
+                }
+              }
+            }
+            extractionData.push(item);
           });
         }
       }
@@ -2271,17 +2370,17 @@ class SCMScraper {
       if (!body) return 'BLANK_PAGE';
       const text = (body.innerText || '') + (document.documentElement?.outerHTML || '');
       const lower = text.toLowerCase();
-      
+
       if (lower.includes('another person trying to login')) return 'SESSION_CONFLICT';
       if (lower.includes('session expired')) return 'SESSION_EXPIRED';
       if (lower.includes('please login again')) return 'SESSION_EXPIRED';
       if (lower.includes('invalid url')) return 'INVALID_URL';
       if (lower.includes('please go back to home')) return 'INVALID_URL';
-      
+
       // Check for blank page or loading hang
       const visibleLinks = Array.from(document.querySelectorAll('a')).filter(a => a.offsetParent !== null);
       if (visibleLinks.length === 0 && body.innerText.trim().length < 100) return 'BLANK_PAGE';
-      
+
       return null;
     });
   }

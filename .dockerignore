@@ -1,9 +1,16 @@
 node_modules
 .git
+.env
+.env.*
+!.env.example
+.token_secret.key
+*.key
 database/pds-reports.db*
 sessions/
 logs/
 reports/
+storage/
 tmp/
 scratch/
+Technical Audit/
 .cache

@@ -7,10 +7,11 @@
     <link rel="stylesheet" href="./theme.css">
     <link rel="stylesheet" href="./styles.css?v=4.8">
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Outfit:wght@500;600;700;800&family=Noto+Sans+Devanagari:wght@400;500;600;700&display=swap" rel="stylesheet">
-    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/flatpickr/dist/flatpickr.min.css">
+    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/flatpickr@4.6.13/dist/flatpickr.min.css" integrity="sha384-RkASv+6KfBMW9eknReJIJ6b3UnjKOKC5bOUaNgIY778NFbQ8MtWq9Lr/khUgqtTt" crossorigin="anonymous" referrerpolicy="no-referrer">
     <!-- flatpickr dark theme handled by styles.css to support both light/dark modes -->
     <!-- flatpickr only; html2canvas + jspdf loaded at body-end to avoid double-init -->
-    <script src="https://cdn.jsdelivr.net/npm/flatpickr"></script>
+    <script src="https://cdn.jsdelivr.net/npm/flatpickr@4.6.13/dist/flatpickr.min.js" integrity="sha384-5JqMv4L/Xa0hfvtF06qboNdhvuYXUku9ZrhZh3bSk8VXF0A/RuSLHpLsSV9Zqhl6" crossorigin="anonymous" referrerpolicy="no-referrer"></script>
+    <script src="./pds_security_client.js?v=5.2"></script>
 
     <link rel="manifest" href="./manifest.json">
     <meta name="theme-color" content="#4f46e5">
@@ -2337,15 +2338,15 @@ async function fetchStockPositionSheet() {
 
         if (data.error) {
             if (statusEl) {
-                statusEl.innerHTML = '<div class="alert alert-error" style="padding:12px;border-radius:8px;background:rgba(239,68,68,0.1);color:#ef4444;border:1px solid rgba(239,68,68,0.3);font-weight:600;">❌ ' + data.error + '</div>';
+                statusEl.innerHTML = '<div class="alert alert-error" style="padding:12px;border-radius:8px;background:rgba(239,68,68,0.1);color:#ef4444;border:1px solid rgba(239,68,68,0.3);font-weight:600;">❌ ' + pdsEscapeHtml(data.error) + '</div>';
             }
             return;
         }
 
         if (statusEl) {
             statusEl.innerHTML = '<div style="padding:10px 14px;border-radius:8px;background:rgba(16,185,129,0.15);color:#10b981;border:1px solid rgba(16,185,129,0.3);font-weight:600;font-size:13px;display:flex;justify-content:space-between;align-items:center;">' +
-                '<span>✅ Live Stock Position Data Synced Successfully (' + data.totalRows + ' records loaded)</span>' +
-                '<span style="font-size:11px;color:var(--text-muted);font-weight:400;">Synced at ' + new Date(data.fetchedAt).toLocaleTimeString('en-IN') + '</span>' +
+                '<span>✅ Live Stock Position Data Synced Successfully (' + pdsEscapeHtml(data.totalRows) + ' records loaded)</span>' +
+                '<span style="font-size:11px;color:var(--text-muted);font-weight:400;">Synced at ' + pdsEscapeHtml(new Date(data.fetchedAt).toLocaleTimeString('en-IN')) + '</span>' +
             '</div>';
         }
 
@@ -2414,7 +2415,7 @@ async function fetchStockPositionSheet() {
                             headers.map(function(h, idx) {
                                 var isNum = idx >= 1;
                                 var colWidth = (idx === 0) ? 'min-width:110px;max-width:140px;' : 'min-width:75px;max-width:110px;';
-                                return '<th style="padding:10px 8px;text-align:' + (isNum ? 'right' : 'left') + ';white-space:normal;word-break:break-word;line-height:1.35;vertical-align:bottom;' + colWidth + '">' + h + '</th>';
+                                return '<th style="padding:10px 8px;text-align:' + (isNum ? 'right' : 'left') + ';white-space:normal;word-break:break-word;line-height:1.35;vertical-align:bottom;' + colWidth + '">' + pdsEscapeHtml(h) + '</th>';
                             }).join('') +
                         '</tr>' +
                     '</thead>' +
@@ -2431,7 +2432,7 @@ async function fetchStockPositionSheet() {
                                     var isTotalCol = cIdx === headers.length - 1;
                                     var cellColor = isTotalCol ? 'color:#10b981;font-weight:800;' : (isNum ? 'font-weight:600;color:var(--text-main,#eef2ff);' : 'font-weight:700;color:var(--text-main,#eef2ff);');
                                     var wrapStyle = isNum ? 'white-space:nowrap;' : 'white-space:normal;word-break:break-word;min-width:110px;';
-                                    return '<td style="padding:10px 8px;' + wrapStyle + 'text-align:' + (isNum ? 'right' : 'left') + ';' + cellColor + '">' + cellVal + '</td>';
+                                    return '<td style="padding:10px 8px;' + wrapStyle + 'text-align:' + (isNum ? 'right' : 'left') + ';' + cellColor + '">' + pdsEscapeHtml(cellVal) + '</td>';
                                 }).join('') +
                             '</tr>';
                         }).join('') +
@@ -2531,8 +2532,8 @@ async function fetchStockPositionSheet() {
             }
             kpiStrip.innerHTML =
                 kpiCard('📦', 'District Total', fmtQt(districtTotal), '#10b981', icCount + ' Issue Centers') +
-                kpiCard('📈', 'Highest Stock IC', maxIC.name || '—', '#f59e0b', fmtQt(maxIC.total)) +
-                kpiCard('📉', 'Lowest Stock IC', minIC.name || '—', '#6366f1', fmtQt(minIC.total)) +
+                kpiCard('📈', 'Highest Stock IC', pdsEscapeHtml(maxIC.name || '—'), '#f59e0b', fmtQt(maxIC.total)) +
+                kpiCard('📉', 'Lowest Stock IC', pdsEscapeHtml(minIC.name || '—'), '#6366f1', fmtQt(minIC.total)) +
                 kpiCard('⚖️', 'Avg Stock/IC', fmtQt(avgStock), '#06b6d4', 'Per Issue Center') +
                 kpiCard('🌾', 'Wheat Share', (donutGroups['Wheat (गेहूं)'] / districtTotal * 100).toFixed(1) + '%', '#f26b2b', fmtQt(donutGroups['Wheat (गेहूं)'])) +
                 kpiCard('⚠️', 'Negative Items', negativeItems.length > 0 ? negativeItems.length : '✓ None', negativeItems.length > 0 ? '#ef4444' : '#10b981', negativeItems.length > 0 ? 'Urgent attention needed' : 'All stocks positive');
@@ -2609,7 +2610,7 @@ async function fetchStockPositionSheet() {
                     var pct = (donutGroups[label] / districtTotal * 100).toFixed(1);
                     return '<div style="display:flex;align-items:center;gap:5px;">' +
                         '<span style="width:10px;height:10px;border-radius:2px;background:' + donutColors[i] + ';flex-shrink:0;display:inline-block;"></span>' +
-                        '<span style="color:var(--text-main);font-weight:600;">' + label + '</span>' +
+                        '<span style="color:var(--text-main);font-weight:600;">' + pdsEscapeHtml(label) + '</span>' +
                         '<span style="color:var(--text-muted);margin-left:auto;">' + pct + '%</span>' +
                     '</div>';
                 }).join('');
@@ -2627,7 +2628,7 @@ async function fetchStockPositionSheet() {
                 var color = idx === 0 ? '#f59e0b' : idx === 1 ? '#94a3b8' : idx === 2 ? '#cd7f32' : '#10b981';
                 return '<div style="padding:8px 10px;background:var(--card-bg,rgba(255,255,255,0.02));border:1px solid rgba(255,255,255,0.06);border-radius:8px;">' +
                     '<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:4px;">' +
-                        '<span style="font-weight:700;color:var(--text-main);">' + medal + ' ' + ic.name + '</span>' +
+                        '<span style="font-weight:700;color:var(--text-main);">' + medal + ' ' + pdsEscapeHtml(ic.name) + '</span>' +
                         '<span style="font-weight:800;color:' + color + ';font-size:11px;">' + fmtQt(ic.total) + '</span>' +
                     '</div>' +
                     '<div style="height:4px;background:rgba(255,255,255,0.07);border-radius:2px;overflow:hidden;">' +
@@ -2663,12 +2664,12 @@ async function fetchStockPositionSheet() {
                     '<th style="' + rowHdrStyle + '">Issue Center</th>' +
                     commodityHeaders.map(function(h) {
                         var short = h.replace('2024-25','24-25').replace('2025-26','25-26').replace('2026-27','26-27').replace('CMR-','').replace('NonFort','NF').replace('Fort','F').replace('(Iodine)','Iod');
-                        return '<th style="' + hdrStyle + '">' + short + ' (Qt)</th>';
+                        return '<th style="' + hdrStyle + '">' + pdsEscapeHtml(short) + ' (Qt)</th>';
                     }).join('') +
                 '</tr></thead><tbody>';
             icData.forEach(function(ic) {
                 html += '<tr>' +
-                    '<td style="' + rowHdrStyle + '">' + ic.name + '</td>' +
+                    '<td style="' + rowHdrStyle + '">' + pdsEscapeHtml(ic.name) + '</td>' +
                     commodityHeaders.map(function(h) {
                         var val = ic.commodities[h] || 0;
                         var bg  = heatColor(val, colMax[h]);
@@ -2694,7 +2695,7 @@ async function fetchStockPositionSheet() {
 
             negativeItems.forEach(function(ni) {
                 insights.push(insightCard('🔴', 'Negative Stock Alert',
-                    '<strong>' + ni.center + '</strong> — ' + ni.commodity + ': <strong style="color:#ef4444;">' + ni.val.toFixed(2) + ' Qt</strong>. Immediate replenishment or audit required.',
+                    '<strong>' + pdsEscapeHtml(ni.center) + '</strong> — ' + pdsEscapeHtml(ni.commodity) + ': <strong style="color:#ef4444;">' + ni.val.toFixed(2) + ' Qt</strong>. Immediate replenishment or audit required.',
                     'rgba(239,68,68,0.4)', 'rgba(239,68,68,0.1)', '#ef4444'));
             });
 
@@ -2702,14 +2703,14 @@ async function fetchStockPositionSheet() {
             if (maxIC && maxIC.name) {
                 var maxShare = districtTotal > 0 ? (maxIC.total / districtTotal * 100).toFixed(1) : '0';
                 insights.push(insightCard('🟢', 'Highest Buffer IC',
-                    '<strong>' + maxIC.name + '</strong> holds <strong>' + fmtQt(maxIC.total) + ' Qt</strong> (' + maxShare + '% of district). Good buffer security.',
+                    '<strong>' + pdsEscapeHtml(maxIC.name) + '</strong> holds <strong>' + fmtQt(maxIC.total) + ' Qt</strong> (' + maxShare + '% of district). Good buffer security.',
                     'rgba(16,185,129,0.35)', 'rgba(16,185,129,0.08)', '#10b981'));
             }
 
             // Low stock ICs (below 50% of district average)
             icData.filter(function(ic){ return ic.total > 0 && ic.total < avgStock * 0.5; }).forEach(function(ic) {
                 insights.push(insightCard('🟡', 'Low Buffer Warning',
-                    '<strong>' + ic.name + '</strong> holds only <strong>' + fmtQt(ic.total) + ' Qt</strong> — below 50% of district average (' + fmtQt(avgStock) + ' Qt). Consider restocking.',
+                    '<strong>' + pdsEscapeHtml(ic.name) + '</strong> holds only <strong>' + fmtQt(ic.total) + ' Qt</strong> — below 50% of district average (' + fmtQt(avgStock) + ' Qt). Consider restocking.',
                     'rgba(245,158,11,0.4)', 'rgba(245,158,11,0.08)', '#f59e0b'));
             });
 
@@ -2718,7 +2719,7 @@ async function fetchStockPositionSheet() {
             if (topCommodity && districtTotal > 0) {
                 var topPct = (commodityTotals[topCommodity] / districtTotal * 100).toFixed(1);
                 insights.push(insightCard('📦', 'Dominant Commodity',
-                    '<strong>' + topCommodity + '</strong> is the largest single commodity pool at <strong>' + fmtQt(commodityTotals[topCommodity]) + ' Qt (' + topPct + '%)</strong> of total district stock.',
+                    '<strong>' + pdsEscapeHtml(topCommodity) + '</strong> is the largest single commodity pool at <strong>' + fmtQt(commodityTotals[topCommodity]) + ' Qt (' + topPct + '%)</strong> of total district stock.',
                     'rgba(99,102,241,0.35)', 'rgba(99,102,241,0.08)', '#6366f1'));
             }
 
@@ -2754,7 +2755,7 @@ async function fetchStockPositionSheet() {
     } catch (err) {
         console.error('Error importing Google Sheet stock position:', err);
         if (statusEl) {
-            statusEl.innerHTML = '<div class="alert alert-error" style="padding:12px;border-radius:8px;background:rgba(239,68,68,0.1);color:#ef4444;border:1px solid rgba(239,68,68,0.3);font-weight:600;">❌ ' + (err.message || 'Failed to connect to server endpoint.') + '</div>';
+            statusEl.innerHTML = '<div class="alert alert-error" style="padding:12px;border-radius:8px;background:rgba(239,68,68,0.1);color:#ef4444;border:1px solid rgba(239,68,68,0.3);font-weight:600;">❌ ' + pdsEscapeHtml(err.message || 'Failed to connect to server endpoint.') + '</div>';
         }
     } finally {
         _isSyncingStockSheet = false;
@@ -2790,14 +2791,14 @@ async function exportSmartInsights(type) {
                 cards.forEach(function(card) {
                     var titleEl = card.querySelector('div:first-child');
                     var bodyEl  = card.querySelector('div:last-child');
-                    var title   = titleEl ? titleEl.innerText.replace(/\n/g,' ').replace(/"/g,'""') : '';
-                    var body    = bodyEl  ? bodyEl.innerText.replace(/\n/g,' ').replace(/"/g,'""') : '';
+                    var title   = titleEl ? titleEl.innerText.replace(/\n/g,' ') : '';
+                    var body    = bodyEl  ? bodyEl.innerText.replace(/\n/g,' ') : '';
                     // Classify severity
                     var t = 'Info';
                     if (title.includes('Negative') || title.includes('Shortfall')) t = 'CRITICAL';
                     else if (title.includes('Low Buffer') || title.includes('Warning')) t = 'WARNING';
                     else if (title.includes('Surplus') || title.includes('Normal') || title.includes('Highest')) t = 'OK';
-                    rows.push(['"' + t + '"', '"' + title + '"', '"' + body + '"']);
+                    rows.push([pdsSanitizeCsvCell(t), pdsSanitizeCsvCell(title), pdsSanitizeCsvCell(body)]);
                 });
             }
             var csv = '\uFEFF' + rows.map(function(r){ return r.join(','); }).join('\n');
@@ -2838,7 +2839,7 @@ async function exportSmartInsights(type) {
                 if (ih > maxH) { ih = maxH; iw = maxH * ratio; }
                 pdf.addImage(imgData, 'JPEG', (pw - iw)/2, margin, iw, ih);
                 pdf.save(fname + '.pdf');
-                try { var url = URL.createObjectURL(pdf.output('blob')); window.open(url, '_blank'); } catch(e) {}
+                try { var url = URL.createObjectURL(pdf.output('blob')); window.open(url, '_blank', 'noopener,noreferrer'); } catch(e) {}
             }
         }
     } catch(e) {
@@ -2903,7 +2904,7 @@ async function renderShortfallTable() {
         if (metaLabels) {
             function badge(label, period, color) {
                 return period
-                    ? '<span style="font-size:10px;font-weight:700;color:' + color + ';background:rgba(0,0,0,0.15);padding:3px 8px;border-radius:6px;border:1px solid ' + color + '33;">' + label + ': ' + period.label + '</span>'
+                    ? '<span style="font-size:10px;font-weight:700;color:' + color + ';background:rgba(0,0,0,0.15);padding:3px 8px;border-radius:6px;border:1px solid ' + color + '33;">' + pdsEscapeHtml(label) + ': ' + pdsEscapeHtml(period.label) + '</span>'
                     : '';
             }
             metaLabels.innerHTML =
@@ -3094,7 +3095,7 @@ async function renderShortfallTable() {
 
             html += '<tr style="' + rowBg + '">' +
                 '<td style="' + tdLC + 'color:var(--text-secondary,#8ea3c2);font-weight:700;width:35px;">' + (idx + 1) + '</td>' +
-                '<td style="' + tdLC + 'font-weight:800;font-size:13px;color:var(--text-main,#eef2ff);">' + row.ic + '</td>' +
+                '<td style="' + tdLC + 'font-weight:800;font-size:13px;color:var(--text-main,#eef2ff);">' + pdsEscapeHtml(row.ic) + '</td>' +
 
                 // Wheat
                 '<td style="' + tdStyle + 'border-left:2px solid rgba(242,107,43,0.25);color:var(--text-main,#eef2ff);font-weight:600;">' + (row.hasLive ? fmtNum(row.availWheat) : '—') + '</td>' +
@@ -3113,14 +3114,14 @@ async function renderShortfallTable() {
 
                 // Action / Breakdown
                 '<td style="' + tdStyle + 'text-align:center;">' +
-                    '<button onclick="var el=document.getElementById(\'' + detailId + '\'); el.style.display = el.style.display===\'none\'?\'table-row\':\'none\';" class="btn btn-sm btn-secondary" style="padding:3px 10px;font-size:11px;font-weight:700;">📋 Scheme Breakdown</button>' +
+                    '<button type="button" data-toggle-shortfall="' + detailId + '" class="btn btn-sm btn-secondary" style="padding:3px 10px;font-size:11px;font-weight:700;">📋 Scheme Breakdown</button>' +
                 '</td>' +
             '</tr>';
 
             // Collapsible sub-row for scheme breakdown
             html += '<tr id="' + detailId + '" style="display:none;background:rgba(0,0,0,0.25);">' +
                 '<td colspan="12" style="padding:12px 16px;">' +
-                    '<div style="font-size:11px;font-weight:800;color:var(--text-secondary,#8ea3c2);margin-bottom:8px;text-transform:uppercase;letter-spacing:0.5px;">Scheme-wise Quantity Left for Dispatch (शेष प्रदाय) for ' + row.ic + ' (Quintals):</div>' +
+                    '<div style="font-size:11px;font-weight:800;color:var(--text-secondary,#8ea3c2);margin-bottom:8px;text-transform:uppercase;letter-spacing:0.5px;">Scheme-wise Quantity Left for Dispatch (शेष प्रदाय) for ' + pdsEscapeHtml(row.ic) + ' (Quintals):</div>' +
                     '<div style="display:flex;gap:12px;flex-wrap:wrap;">' +
                         ['nfsa','mdm','icds','welfare'].map(function(schKey) {
                             var schName = schKey.toUpperCase();
@@ -3128,7 +3129,7 @@ async function renderShortfallTable() {
                             var schObj = (row.schemes && row.schemes[schKey]) ? row.schemes[schKey] : { wheat: 0, rice: 0, fSalt: 0, allocWheat: 0, allocRice: 0, allocFSalt: 0 };
                             var schColor = schKey==='nfsa' ? '#f97316' : schKey==='mdm' ? '#10b981' : schKey==='icds' ? '#818cf8' : '#ec4899';
                             return '<div style="flex:1;min-width:200px;background:rgba(255,255,255,0.03);border:1px solid ' + schColor + '44;border-radius:8px;padding:10px 14px;">' +
-                                '<div style="font-size:12px;font-weight:800;color:' + schColor + ';">' + schName + ' ' + (schMeta ? '(' + schMeta.label + ')' : '') + '</div>' +
+                                '<div style="font-size:12px;font-weight:800;color:' + schColor + ';">' + schName + ' ' + (schMeta ? '(' + pdsEscapeHtml(schMeta.label) + ')' : '') + '</div>' +
                                 '<div style="font-size:11px;color:var(--text-secondary,#8ea3c2);margin-top:6px;">🌾 Wheat Left: <strong style="color:var(--text-main,#eef2ff);">' + fmtNum(schObj.wheat || 0) + '</strong> <span style="font-size:10px;color:var(--text-muted);">(Alloc: ' + fmtNum(schObj.allocWheat || schObj.wheat || 0) + ')</span></div>' +
                                 '<div style="font-size:11px;color:var(--text-secondary,#8ea3c2);">🍚 Rice Left: <strong style="color:var(--text-main,#eef2ff);">' + fmtNum(schObj.rice || 0) + '</strong> <span style="font-size:10px;color:var(--text-muted);">(Alloc: ' + fmtNum(schObj.allocRice || schObj.rice || 0) + ')</span></div>' +
                                 '<div style="font-size:11px;color:var(--text-secondary,#8ea3c2);">🧂 F.Salt Left: <strong style="color:var(--text-main,#eef2ff);">' + fmtNum(schObj.fSalt || 0) + '</strong> <span style="font-size:10px;color:var(--text-muted);">(Alloc: ' + fmtNum(schObj.allocFSalt || schObj.fSalt || 0) + ')</span></div>' +
@@ -3181,9 +3182,20 @@ async function renderShortfallTable() {
 
         tableCont.innerHTML = html;
 
+        if (!tableCont.__shortfallDelegated) {
+            tableCont.__shortfallDelegated = true;
+            tableCont.addEventListener('click', function(e) {
+                var btn = e.target.closest('[data-toggle-shortfall]');
+                if (!btn) return;
+                var targetId = btn.getAttribute('data-toggle-shortfall');
+                var el = targetId ? document.getElementById(targetId) : null;
+                if (el) el.style.display = el.style.display === 'none' ? 'table-row' : 'none';
+            });
+        }
+
     } catch (err) {
         console.error('Error rendering shortfall table:', err);
-        if (statusEl) statusEl.innerHTML = '<span style="color:#ef4444;">❌ Error loading shortfall data: ' + err.message + '</span>';
+        if (statusEl) statusEl.innerHTML = '<span style="color:#ef4444;">❌ Error loading shortfall data: ' + pdsEscapeHtml(err.message) + '</span>';
     }
 }
 
@@ -3747,8 +3759,8 @@ async function loadDashboard() {
                 var periodText = getCardPeriodText(s.reports);
                 return '<div class="scheme-perf-card ' + m.tag + '" role="button" tabindex="0" onclick="navigateToScheme(\'' + key + '\')" onkeydown="if(event.key===\'Enter\'||event.key===\' \') navigateToScheme(\'' + key + '\')">' +
                   '<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;">' +
-                    '<span class="scheme-tag" style="background:' + m.bg + ';color:' + m.color + ';margin-bottom:0;">' + m.label + '</span>' +
-                    '<span style="font-size:10px;color:var(--text-muted);font-weight:700;text-transform:uppercase;">' + periodText + '</span>' +
+                    '<span class="scheme-tag" style="background:' + m.bg + ';color:' + m.color + ';margin-bottom:0;">' + pdsEscapeHtml(m.label) + '</span>' +
+                    '<span style="font-size:10px;color:var(--text-muted);font-weight:700;text-transform:uppercase;">' + pdsEscapeHtml(periodText) + '</span>' +
                   '</div>' +
                   '<div class="scheme-pct" style="color:' + m.color + ';">' + fmtPct(s.pct) + '</div>' +
                   '<div style="font-size:11px;color:var(--text-muted);font-weight:500;">' + s.count + ' reports · Dispatch rate</div>' +
@@ -3988,8 +4000,8 @@ async function renderTransporterLeaderboard(schemes) {
         var pct = Math.round(t.pct);
         return '<div class="leaderboard-row">' +
             '<div class="lb-rank" style="color:' + m.color + ';">' + rank + '</div>' +
-            '<div class="lb-name">' + t.name + '</div>' +
-            '<span class="lb-scheme-tag" style="background:' + m.color + '22;color:' + m.color + ';">' + (m.label || t.scheme).toUpperCase() + '</span>' +
+            '<div class="lb-name">' + pdsEscapeHtml(t.name) + '</div>' +
+            '<span class="lb-scheme-tag" style="background:' + m.color + '22;color:' + m.color + ';">' + pdsEscapeHtml((m.label || t.scheme).toUpperCase()) + '</span>' +
             '<div class="lb-bar-wrap"><div class="lb-bar-bg"><div class="lb-bar-fill" style="width:' + pct + '%;background:' + m.color + ';"></div></div></div>' +
             '<div class="lb-pct" style="color:' + m.color + ';">' + pct + '%</div>' +
         '</div>';
@@ -4096,10 +4108,10 @@ window.handleGlobalSearch = function(query) {
         resultsHtml += '<div class="search-group-title">📊 Schemes</div>';
         schemeMatches.forEach(function(key) {
             var m = SCHEME_META[key];
-            resultsHtml += '<div class="search-result-item" onclick="selectSearchResult(\'scheme\', \'' + key + '\')">' +
+            resultsHtml += '<div class="search-result-item" data-search-type="scheme" data-search-val="' + pdsEscapeHtml(key) + '">' +
                 '<div class="search-item-icon" style="color:' + m.color + ';">📊</div>' +
                 '<div class="search-item-body">' +
-                    '<div class="search-item-title">' + m.label + ' Scheme</div>' +
+                    '<div class="search-item-title">' + pdsEscapeHtml(m.label) + ' Scheme</div>' +
                     '<div class="search-item-sub">View analytics and reports</div>' +
                 '</div>' +
                 '<span class="search-item-badge" style="background:' + m.bg + ';color:' + m.color + ';">OPEN</span>' +
@@ -4120,11 +4132,11 @@ window.handleGlobalSearch = function(query) {
         resultsHtml += '<div class="search-group-title">📜 Generated Reports</div>';
         matchedReports.forEach(function(r) {
             var mName = typeof getMonthName === 'function' ? getMonthName(r.month) : r.month;
-            resultsHtml += '<div class="search-result-item" onclick="selectSearchResult(\'report\', {id:\'' + r.id + '\', scheme:\'' + r.scheme + '\'})">' +
+            resultsHtml += '<div class="search-result-item" data-search-type="report" data-search-id="' + pdsEscapeHtml(r.id) + '" data-search-scheme="' + pdsEscapeHtml(r.scheme || 'nfsa') + '">' +
                 '<div class="search-item-icon">📄</div>' +
                 '<div class="search-item-body">' +
-                    '<div class="search-item-title">' + (r.scheme || 'NFSA').toUpperCase() + ' Report — ' + mName + ' ' + r.year + '</div>' +
-                    '<div class="search-item-sub">Allotted: ' + (r.total_allocation || 0) + ' Qt &nbsp;·&nbsp; Dispatch: ' + (r.dispatch_percentage || 0) + '%</div>' +
+                    '<div class="search-item-title">' + pdsEscapeHtml((r.scheme || 'NFSA').toUpperCase()) + ' Report — ' + pdsEscapeHtml(mName) + ' ' + pdsEscapeHtml(r.year) + '</div>' +
+                    '<div class="search-item-sub">Allotted: ' + pdsEscapeHtml(r.total_allocation || 0) + ' Qt &nbsp;·&nbsp; Dispatch: ' + pdsEscapeHtml(r.dispatch_percentage || 0) + '%</div>' +
                 '</div>' +
                 '<span class="search-item-badge" style="background:rgba(16,185,129,0.15);color:#10b981;">VIEW</span>' +
             '</div>';
@@ -4139,11 +4151,11 @@ window.handleGlobalSearch = function(query) {
     if (transporterMatches.length > 0) {
         resultsHtml += '<div class="search-group-title">🚛 Transporters & Sectors</div>';
         transporterMatches.forEach(function(s) {
-            resultsHtml += '<div class="search-result-item" onclick="selectSearchResult(\'transporter\', \'' + s.transporter.replace(/'/g, "\\'") + '\')">' +
+            resultsHtml += '<div class="search-result-item" data-search-type="transporter" data-search-val="' + pdsEscapeHtml(s.transporter) + '">' +
                 '<div class="search-item-icon">🚛</div>' +
                 '<div class="search-item-body">' +
-                    '<div class="search-item-title">' + s.transporter + '</div>' +
-                    '<div class="search-item-sub">' + s.sector + ' (' + s.block + ')</div>' +
+                    '<div class="search-item-title">' + pdsEscapeHtml(s.transporter) + '</div>' +
+                    '<div class="search-item-sub">' + pdsEscapeHtml(s.sector) + ' (' + pdsEscapeHtml(s.block) + ')</div>' +
                 '</div>' +
                 '<span class="search-item-badge" style="background:rgba(242,107,43,0.15);color:#f26b2b;">FILTER</span>' +
             '</div>';
@@ -4157,22 +4169,39 @@ window.handleGlobalSearch = function(query) {
     if (navMatches.length > 0) {
         resultsHtml += '<div class="search-group-title">📍 Tools & Navigation</div>';
         navMatches.forEach(function(n) {
-            resultsHtml += '<div class="search-result-item" onclick="selectSearchResult(\'nav\', \'' + n.action + '\')">' +
+            resultsHtml += '<div class="search-result-item" data-search-type="nav" data-search-val="' + pdsEscapeHtml(n.action) + '">' +
                 '<div class="search-item-icon">' + n.icon + '</div>' +
                 '<div class="search-item-body">' +
-                    '<div class="search-item-title">' + n.title + '</div>' +
-                    '<div class="search-item-sub">' + n.sub + '</div>' +
+                    '<div class="search-item-title">' + pdsEscapeHtml(n.title) + '</div>' +
+                    '<div class="search-item-sub">' + pdsEscapeHtml(n.sub) + '</div>' +
                 '</div>' +
             '</div>';
         });
     }
 
     if (!resultsHtml) {
-        var safeQ = (query || '').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
-        resultsHtml = '<div class="search-no-results">🔍 No results matching "<strong>' + safeQ + '</strong>"</div>';
+        resultsHtml = '<div class="search-no-results">🔍 No results matching "<strong>' + pdsEscapeHtml(query) + '</strong>"</div>';
     }
 
-    if (dropdown) dropdown.innerHTML = resultsHtml;
+    if (dropdown) {
+        dropdown.innerHTML = resultsHtml;
+        if (!dropdown.__searchDelegated) {
+            dropdown.__searchDelegated = true;
+            dropdown.addEventListener('click', function(e) {
+                var item = e.target.closest('.search-result-item[data-search-type]');
+                if (!item) return;
+                var type = item.getAttribute('data-search-type');
+                if (type === 'report') {
+                    selectSearchResult('report', {
+                        id: item.getAttribute('data-search-id'),
+                        scheme: item.getAttribute('data-search-scheme')
+                    });
+                } else {
+                    selectSearchResult(type, item.getAttribute('data-search-val'));
+                }
+            });
+        }
+    }
 
     // Filter in-page elements as well
     var isDash = document.getElementById('dashboardSection') && document.getElementById('dashboardSection').style.display !== 'none';
@@ -4364,10 +4393,10 @@ document.addEventListener('DOMContentLoaded', function () {
 </script>
 
 <!-- Libraries (single load, body-end) -->
-<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js"></script>
-<script src="https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js"></script>
-<script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
-<script src="app.js?v=5.1"></script>
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js" integrity="sha384-e6nUZLBkQ86NJ6TVVKAeSaK8jWa3NhkYWZFomE39AvDbQWeie9PlQqM3pmYW5d1g" crossorigin="anonymous" referrerpolicy="no-referrer"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js" integrity="sha384-ZZ1pncU3bQe8y31yfZdMFdSpttDoPmOZg2wguVK9almUodir1PghgT0eY7Mrty8H" crossorigin="anonymous" referrerpolicy="no-referrer"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js" integrity="sha384-JcnsjUPPylna1s1fvi1u12X5qjY5OL56iySh75FdtrwhO/SWXgMjoVqcKyIIWOLk" crossorigin="anonymous" referrerpolicy="no-referrer"></script>
+<script src="app.js?v=5.2"></script>
 
     <!-- Smart Warning Messenger Modal -->
     <div id="defaultersMessengerModal" class="modal" style="display:none;position:fixed;top:0;left:0;width:100%;height:100%;background:rgba(0,0,0,0.6);z-index:9999;align-items:center;justify-content:center;backdrop-filter:blur(4px);">

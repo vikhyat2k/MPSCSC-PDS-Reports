@@ -2,6 +2,7 @@ const ExcelJS = require('exceljs');
 const path = require('path');
 const fs = require('fs');
 const { v4: uuidv4 } = require('uuid');
+const { sanitizeSpreadsheetCell } = require('../utils/security');
 
 class ExcelGenerator {
     getMonthNameHindi(month) {
@@ -70,18 +71,18 @@ class ExcelGenerator {
                 const diffStyle = getExcelDiffStyle(diffPct);
                 const row = worksheet.addRow([
                     i + 1,
-                    sector.block || 'बैतूल',
-                    sector.block || '',
+                    sanitizeSpreadsheetCell(sector.block || 'बैतूल'),
+                    sanitizeSpreadsheetCell(sector.block || ''),
                     shopCount,
-                    sector.sectorName,
+                    sanitizeSpreadsheetCell(sector.sectorName || ''),
                     parseFloat((sector.allocation || 0).toFixed(2)),
                     parseFloat((sector.dispatch || 0).toFixed(2)),
                     (dispatchPct || 0).toFixed(2) + '%',
                     (receiptPct || 0).toFixed(2) + '%',
                     diffStyle.formatted,
                     parseFloat(bal.toFixed(2)),
-                    sector.transporter || '',
-                    sector.mobileNumber || ''
+                    sanitizeSpreadsheetCell(sector.transporter || ''),
+                    sanitizeSpreadsheetCell(sector.mobileNumber || '')
                 ]);
 
                 // Apply color coding fill and font to Column 10 (प्रेषित एव प्राप्त मात्रा का अंतर प्रतिशत)
@@ -180,9 +181,9 @@ class ExcelGenerator {
 
             const fnRow3 = worksheet.addRow([
                 '🎯 सेक्टर समीक्षा एवं निगरानी अलर्ट:',
-                `• सर्वोत्तम उठाव: ${topSector ? `${topSector.sectorName} (${(topSector.dispatchPercentage || 0).toFixed(2)}%)` : 'N/A'}`,
-                `• न्यूनतम उठाव: ${bottomSector ? `${bottomSector.sectorName} (${(bottomSector.dispatchPercentage || 0).toFixed(2)}%, शेष ${Math.max(0, (bottomSector.allocation || 0) - (bottomSector.dispatch || 0)).toFixed(2)} Qt.)` : 'N/A'}`,
-                `• परिवहनकर्ता निगरानी: ${bottomSector && bottomSector.transporter ? bottomSector.transporter : 'N/A'}`
+                sanitizeSpreadsheetCell(`• सर्वोत्तम उठाव: ${topSector ? `${topSector.sectorName} (${(topSector.dispatchPercentage || 0).toFixed(2)}%)` : 'N/A'}`),
+                sanitizeSpreadsheetCell(`• न्यूनतम उठाव: ${bottomSector ? `${bottomSector.sectorName} (${(bottomSector.dispatchPercentage || 0).toFixed(2)}%, शेष ${Math.max(0, (bottomSector.allocation || 0) - (bottomSector.dispatch || 0)).toFixed(2)} Qt.)` : 'N/A'}`),
+                sanitizeSpreadsheetCell(`• परिवहनकर्ता निगरानी: ${bottomSector && bottomSector.transporter ? bottomSector.transporter : 'N/A'}`)
             ]);
             fnRow3.font = { size: 10, color: { argb: 'FF334155' } };
         }

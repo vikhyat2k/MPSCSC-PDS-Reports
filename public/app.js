@@ -25,22 +25,27 @@ window.onerror = function(msg, url, lineNo, columnNo, error) {
     const errorBox = document.getElementById('criticalUIError');
     if (errorBox) {
         errorBox.style.display = 'block';
-        errorBox.innerHTML = `⚠️ <strong>UI Crash:</strong> ${msg} (Line: ${lineNo})`;
+        errorBox.innerHTML = `⚠️ <strong>UI Crash:</strong> ${escapeHtml(String(msg || 'Unknown error'))} (Line: ${parseInt(lineNo, 10) || 0})`;
     }
     return false;
 };
 
 /**
- * Authentication Helper
+ * Authentication & CSRF Helper (delegates to shared pds_security_client.js when loaded)
  */
-const originalFetch = window.fetch;
-window.fetch = async (...args) => {
-    const response = await originalFetch(...args);
-    if (response.status === 401) {
-        window.location.href = 'login.html';
-    }
-    return response;
-};
+if (typeof window.pdsSecurityInstall === 'function') {
+    window.pdsSecurityInstall();
+} else if (!window.__pdsSecurityInstalled) {
+    window.__pdsSecurityInstalled = true;
+    const originalFetch = window.fetch;
+    window.fetch = async (...args) => {
+        const response = await originalFetch(...args);
+        if (response.status === 401) {
+            window.location.href = 'login.html';
+        }
+        return response;
+    };
+}
 
 async function logout() {
     try {
@@ -82,11 +87,96 @@ function formatDateToDMY(dateInput) {
     return `${dd}/${mm}/${yyyy}`;
 }
 
-// XSS Prevention
+// XSS Prevention & Security Helpers
 function escapeHtml(text) {
-    if (typeof text !== 'string') return text;
-    const map = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#039;' };
-    return text.replace(/[&<>"']/g, function(m) { return map[m]; });
+    if (typeof window.pdsEscapeHtml === 'function') return window.pdsEscapeHtml(text);
+    if (text === null || text === undefined) return '';
+    const map = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' };
+    return String(text).replace(/[&<>"']/g, function(m) { return map[m]; });
+}
+
+function _appSafeHttpUrl(url, allowRel) {
+    if (typeof window.pdsSanitizeHttpUrl === 'function') {
+        return window.pdsSanitizeHttpUrl(url, allowRel);
+    }
+    if (typeof url !== 'string') return '';
+    const trimmed = url.trim();
+    if (!trimmed || /[\r\n\0]/.test(trimmed)) return '';
+    if (allowRel && !trimmed.startsWith('//') && !trimmed.startsWith('\\\\')) {
+        if (trimmed.startsWith('/')) {
+            if (trimmed.startsWith('/\\')) return '';
+            return trimmed;
+        }
+        if (!/^[a-zA-Z][a-zA-Z0-9+.-]*:/.test(trimmed)) {
+            return trimmed;
+        }
+    }
+    try {
+        const u = new URL(trimmed);
+        return (u.protocol === 'http:' || u.protocol === 'https:') ? u.href : '';
+    } catch (_) {
+        return '';
+    }
+}
+
+function _appCsvCell(val) {
+    if (typeof window.pdsSanitizeCsvCell === 'function') {
+        return window.pdsSanitizeCsvCell(val);
+    }
+    const str = val === null || val === undefined ? '' : String(val);
+    const trimmed = str.trim();
+    let safe = str;
+    if (/^[\t\r\n]/.test(str)) {
+        safe = "'" + str;
+    } else if (!/^-+$/.test(trimmed) && !/^[+-]?(?:\d{1,3}(?:,\d{2,3})*|\d+)(?:\.\d+)?%?$/.test(trimmed)) {
+        const norm = str.replace(/^[ \u00A0]+/, '');
+        if (/^[=+\-@]/.test(norm)) {
+            safe = "'" + str;
+        }
+    }
+    return '"' + safe.replace(/"/g, '""') + '"';
+}
+
+if (!window.__appDelegatedClicksInstalled) {
+    window.__appDelegatedClicksInstalled = true;
+    document.addEventListener('click', function(e) {
+        const exportBtn = e.target.closest('.btn-app-export-card');
+        if (exportBtn) {
+            e.stopPropagation();
+            exportSectorCard(
+                exportBtn,
+                exportBtn.dataset.count || '0',
+                exportBtn.dataset.sector || '',
+                exportBtn.dataset.transporter || '',
+                exportBtn.dataset.exportType || 'image'
+            );
+            return;
+        }
+
+        const sectorCard = e.target.closest('.sector-detail-card[data-toggle-sector]');
+        if (sectorCard) {
+            toggleSectorShops(sectorCard.dataset.toggleSector);
+            return;
+        }
+
+        const actionBtn = e.target.closest('[data-app-action]');
+        if (!actionBtn) return;
+        const act = actionBtn.dataset.appAction;
+        const id = actionBtn.dataset.id || '';
+        if (act === 'view-report') {
+            viewReport(id);
+        } else if (act === 'gen-pdf') {
+            generatePDF(id, { currentTarget: actionBtn, target: e.target });
+        } else if (act === 'adv-analytics') {
+            showAdvancedAnalyticsModal(id);
+        } else if (act === 'email-report') {
+            openEmailModal(id, actionBtn.dataset.scheme || 'nfsa');
+        } else if (act === 'delete-report') {
+            deleteReport(id);
+        } else if (act === 'download-adv') {
+            downloadAdvAnalytics(id, actionBtn.dataset.format || 'pdf');
+        }
+    });
 }
 
 /**
@@ -191,7 +281,7 @@ async function populateMessengerReportDropdown() {
                 const periodLabel = r.from_date && r.to_date
                     ? `${r.from_date} – ${r.to_date}`
                     : `${getMonthName(r.month)} ${r.year}`;
-                return `<option value="${r.id}" ${r.id == currentVal ? 'selected' : ''}>${emoji} ${schemeLabel} - ${periodLabel}${ts}</option>`;
+                return `<option value="${escapeHtml(r.id)}" ${r.id == currentVal ? 'selected' : ''}>${emoji} ${escapeHtml(schemeLabel)} - ${escapeHtml(periodLabel)}${escapeHtml(ts)}</option>`;
             }).join('');
 
         // If previously selected value still exists, keep it and reload
@@ -216,7 +306,7 @@ async function loadMessengerTransporters() {
     if (thresholdGroup) thresholdGroup.style.display = filterMode === 'diff' ? '' : 'none';
 
     try {
-        const response = await fetch(`api/reports/${reportId}/analytics?t=${Date.now()}`);
+        const response = await fetch(`api/reports/${encodeURIComponent(reportId)}/analytics?t=${Date.now()}`);
         if (!response.ok) throw new Error('Failed to load report analytics');
         const analytics = await response.json();
         window.currentMessengerAnalytics = analytics;
@@ -301,7 +391,7 @@ async function loadMessengerTransporters() {
             const modeLabel = filterMode === 'diff'
                 ? `कोई सेक्टर नहीं जहाँ POS अंतर >${diffThreshold}% हो ✅`
                 : 'No transporters below average! ✅';
-            listContainer.innerHTML = `<div style="text-align: center; padding: 40px; color: #475569;"><p>${modeLabel}</p></div>`;
+            listContainer.innerHTML = `<div style="text-align: center; padding: 40px; color: #475569;"><p>${escapeHtml(modeLabel)}</p></div>`;
             return;
         }
         renderMessengerTransporterList(transporters, districtAvg, filterMode);
@@ -360,7 +450,7 @@ function renderMessengerTransporterList(transporters, districtAvg, filterMode) {
                 <span style="font-size:11px;color:#64748b;">POS: <b style="color:#6366f1">${posRate.toFixed(1)}%</b></span>
                 ${lagBadge}
                </div>`
-            : `<div style="font-size:11px;color:#475569;margin-top:2px;">${sectorCount} Sectors | शेष: ${balance} Qt</div>`;
+            : `<div style="font-size:11px;color:#475569;margin-top:2px;">${escapeHtml(sectorCount)} Sectors | शेष: ${escapeHtml(balance)} Qt</div>`;
 
         const row = document.createElement('div');
         row.className = 'messenger-row';
@@ -372,7 +462,7 @@ function renderMessengerTransporterList(transporters, districtAvg, filterMode) {
                 data-rate="${rate.toFixed(2)}"
                 data-pos="${posRate.toFixed(2)}"
                 data-diff="${diff.toFixed(2)}"
-                data-bal="${balance}"
+                data-bal="${escapeHtml(balance)}"
                 data-pos-diff-qty="${posDiffQty.toFixed(2)}"
                 ${isDiffMode && isHighLag ? 'checked' : (!isDiffMode && isBelow ? 'checked' : '')}
                 style="width:18px;height:18px;accent-color:#075e54;flex-shrink:0;"
@@ -467,7 +557,7 @@ function selectAllTransporters(checked) {
 function sendMessengerWhatsApp() {
     const preview = document.getElementById('messengerTextPreview').innerText;
     if (preview.includes('Select transporters')) return alert('Please select transporters.');
-    window.open(`https://wa.me/?text=${encodeURIComponent(preview)}`, '_blank');
+    window.open(`https://wa.me/?text=${encodeURIComponent(preview)}`, '_blank', 'noopener,noreferrer');
 }
 
 function copyMessengerToClipboard() {
@@ -581,8 +671,8 @@ function startPolling() {
     let consecutiveNetworkFailures = 0;
     pollingInterval = setInterval(async () => {
         try {
-            let endpoint = `api/generate-status/${currentRequestId}`;
-            if (currentScheme !== 'nfsa') endpoint = `api/generate-${currentScheme}-status/${currentRequestId}`;
+            let endpoint = `api/generate-status/${encodeURIComponent(currentRequestId)}`;
+            if (currentScheme !== 'nfsa') endpoint = `api/generate-${encodeURIComponent(currentScheme)}-status/${encodeURIComponent(currentRequestId)}`;
             
             const res = await fetch(endpoint);
             consecutiveNetworkFailures = 0; // Reset network failure count on successful response
@@ -671,16 +761,23 @@ function showSuccess(data) {
     const link = document.getElementById(prefix ? `${prefix}DownloadLink` : 'downloadLink');
 
     if (link && data.report) {
-        link.href = data.report.downloadUrl;
+        const safeDlUrl = _appSafeHttpUrl(data.report.downloadUrl, true);
+        if (safeDlUrl) {
+            link.href = safeDlUrl;
+        } else {
+            link.removeAttribute('href');
+        }
         link.download = data.report.filename;
         
         // Prompt user to download report
-        setTimeout(() => {
-            const confirmDownload = confirm("Report generated successfully! Would you like to download the Excel report?");
-            if (confirmDownload) {
-                link.click();
-            }
-        }, 500);
+        if (safeDlUrl) {
+            setTimeout(() => {
+                const confirmDownload = confirm("Report generated successfully! Would you like to download the Excel report?");
+                if (confirmDownload) {
+                    link.click();
+                }
+            }, 500);
+        }
     }
 
     if (msg) msg.style.display = 'flex';
@@ -692,7 +789,7 @@ function showSuccess(data) {
         if (currentScheme === 'nfsa' && currentReportMode === 'monthly' && reportId) {
             advBtnContainer.style.display = 'block';
             advBtnContainer.innerHTML = `
-                <button class="btn btn-sm" onclick="showAdvancedAnalyticsModal('${reportId}')" style="background:linear-gradient(135deg,#0b2545,#1e3a8a);color:#fff;border:none;cursor:pointer;padding:6px 12px;border-radius:6px;font-size:12px;font-weight:600;">
+                <button class="btn btn-sm" data-app-action="adv-analytics" data-id="${escapeHtml(reportId)}" style="background:linear-gradient(135deg,#0b2545,#1e3a8a);color:#fff;border:none;cursor:pointer;padding:6px 12px;border-radius:6px;font-size:12px;font-weight:600;">
                     📊 उन्नत विश्लेषण / Advanced Analytics
                 </button>
             `;
@@ -747,6 +844,10 @@ function showError(msg) {
     
     const isNoDataError = msg && (msg.includes('NO_DATA') || msg.toLowerCase().includes('no data found on portal'));
     const isAuthError = msg && (msg.includes('Authentication Failed') || msg.includes('Invalid User Credentials') || msg.includes('SCM_AUTH_FAILED'));
+    const isTransientLagError = msg && (
+        msg.includes('Government Portal Network Lag') ||
+        msg.includes('PORTAL_TRANSIENT_FAILURE')
+    );
     const isOfflineError = msg && (
         msg.includes('Government Portal Offline') ||
         msg.includes('Portal Unavailable') ||
@@ -758,7 +859,15 @@ function showError(msg) {
     );
 
     if (box && text) {
-        if (isOfflineError) {
+        if (isTransientLagError) {
+            text.innerText = msg;
+            box.classList.remove('alert-error');
+            box.classList.add('alert-warning');
+            const icon = box.querySelector('.alert-icon');
+            if(icon) icon.innerText = '⚡';
+            const title = box.querySelector('strong');
+            if(title) title.innerText = 'Portal Responding Slowly';
+        } else if (isOfflineError) {
             text.innerText = msg;
             box.classList.remove('alert-error');
             box.classList.add('alert-warning');
@@ -987,19 +1096,21 @@ function renderInsightsList(id, insights, topTransporters = [], bottomTransporte
         if (isDateRange) {
             displayInsights.push({
                 icon: '🏆', 
-                severity: 'success', 
+                severity: 'success',
+                _preEscaped: true,
                 message: `🏆 शीर्ष परिवहनकर्ता (दिनांक अनुसार कुल उठाव मात्रा): ${topTransporters.map(t => {
                     const qty = t.dispatchQty !== undefined ? parseFloat(t.dispatchQty).toFixed(2) : parseFloat(t.dispatchPercentage || 0).toFixed(2);
-                    return `${escapeHtml(t.name || t.sectorName || 'N/A')} (${qty} Qt)`;
+                    return `${escapeHtml(t.name || t.sectorName || 'N/A')} (${escapeHtml(qty)} Qt)`;
                 }).join(', ')}`
             });
         } else {
             displayInsights.push({
                 icon: '🏆', 
-                severity: 'success', 
+                severity: 'success',
+                _preEscaped: true,
                 message: `🏆 शीर्ष प्रदर्शनकर्ता (Dispatch % के अनुसार): ${topTransporters.map(t => {
                     const pct = t.dispatchPct || t.avgDispatch || t.dispatchPercentage || 0;
-                    return `${escapeHtml(t.name || t.sectorName || 'N/A')} (${pct}%)`;
+                    return `${escapeHtml(t.name || t.sectorName || 'N/A')} (${escapeHtml(pct)}%)`;
                 }).join(', ')}`
             });
         }
@@ -1013,19 +1124,21 @@ function renderInsightsList(id, insights, topTransporters = [], bottomTransporte
             if (isDateRange) {
                 displayInsights.push({
                     icon: '⚠️', 
-                    severity: 'warning', 
+                    severity: 'warning',
+                    _preEscaped: true,
                     message: `⚠️ न्यूनतम / शून्य उठाव परिवहनकर्ता (कुल उठाव मात्रा): ${bottomTransporters.map(t => {
                         const qty = t.dispatchQty !== undefined ? parseFloat(t.dispatchQty).toFixed(2) : parseFloat(t.dispatchPercentage || 0).toFixed(2);
-                        return `${escapeHtml(t.name || t.sectorName || 'N/A')} (${qty} Qt)`;
+                        return `${escapeHtml(t.name || t.sectorName || 'N/A')} (${escapeHtml(qty)} Qt)`;
                     }).join(', ')}`
                 });
             } else {
                 displayInsights.push({
                     icon: '⚠️', 
-                    severity: 'warning', 
+                    severity: 'warning',
+                    _preEscaped: true,
                     message: `⚠️ कम प्रदर्शनकर्ता (Dispatch % के अनुसार): ${bottomTransporters.map(t => {
                         const pct = t.dispatchPct || t.avgDispatch || t.dispatchPercentage || 0;
-                        return `${escapeHtml(t.name || t.sectorName || 'N/A')} (${pct}%)`;
+                        return `${escapeHtml(t.name || t.sectorName || 'N/A')} (${escapeHtml(pct)}%)`;
                     }).join(', ')}`
                 });
             }
@@ -1036,15 +1149,22 @@ function renderInsightsList(id, insights, topTransporters = [], bottomTransporte
         el.innerHTML = '<div style="padding:20px; text-align:center; color:#94a3b8;">No specific insights for this period.</div>';
         return;
     }
-    el.innerHTML = displayInsights.map(ins => `
-        <div class="insight-item ${ins.severity || 'info'}">
-            <div class="insight-icon">${ins.icon || '🤖'}</div>
+    el.innerHTML = displayInsights.map(ins => {
+        const sev = String(ins.severity || 'info').replace(/[^a-z0-9_-]/gi, '');
+        const msgHtml = ins._preEscaped ? ins.message : escapeHtml(ins.message || '');
+        const detailsHtml = Array.isArray(ins.details)
+            ? escapeHtml(ins.details.join(', '))
+            : (ins.details ? escapeHtml(String(ins.details)) : '');
+        return `
+        <div class="insight-item ${sev}">
+            <div class="insight-icon">${escapeHtml(ins.icon || '🤖')}</div>
             <div class="insight-content">
-                <div class="insight-message">${ins.message}</div>
-                ${ins.details ? `<div class="insight-details">${ins.details.join(', ')}</div>` : ''}
+                <div class="insight-message">${msgHtml}</div>
+                ${detailsHtml ? `<div class="insight-details">${detailsHtml}</div>` : ''}
             </div>
         </div>
-    `).join('');
+    `;
+    }).join('');
 }
 
 function renderPerformerList(id, list, isTop) {
@@ -1287,7 +1407,7 @@ function toggleShopsLeftDetails() {
                                     }
                                     if (isNaN(val) || val <= 0.001) return null;
                                     let displayVal = Number.isInteger(val) ? val : parseFloat(val.toFixed(2));
-                                    return `<span style="background:var(--primary-light); color:var(--primary); padding:2px 6px; border-radius:4px; font-size:11px; border:1px solid var(--primary); margin-right:4px; font-weight:700;">${k}: ${displayVal}</span>`;
+                                    return `<span style="background:var(--primary-light); color:var(--primary); padding:2px 6px; border-radius:4px; font-size:11px; border:1px solid var(--primary); margin-right:4px; font-weight:700;">${escapeHtml(k)}: ${displayVal}</span>`;
                                 })
                                 .filter(Boolean)
                                 .join('') : '';
@@ -1309,17 +1429,17 @@ function toggleShopsLeftDetails() {
                     : '';
 
                 return `
-                <div class="sector-detail-card" onclick="toggleSectorShops('${idx}')">
+                <div class="sector-detail-card" data-toggle-sector="${idx}">
                     <div class="card-header-row" style="display:flex; justify-content:space-between; align-items:center;">
                         <div>
                             <strong class="sector-name">${escapeHtml(s.name)}</strong>
                             <span class="badge-details">Details</span>
                         </div>
                         <div style="display:flex; gap: 4px;">
-                            <button class="btn-action" onclick="event.stopPropagation(); exportSectorCard(this, '${count}', '${escapeHtml(s.name).replace(/'/g, "\\'")}', '${escapeHtml(s.transporter || '').replace(/'/g, "\\'")}', 'image')" style="background:#4f46e5; color:#fff; padding:2px 6px; font-size:11px; border-radius:4px; border:none; display:flex; align-items:center; gap:2px; box-shadow:0 1px 2px rgba(0,0,0,0.1);" title="Export as Image">
+                            <button class="btn-action btn-app-export-card" data-count="${escapeHtml(count)}" data-sector="${escapeHtml(s.name)}" data-transporter="${escapeHtml(s.transporter || '')}" data-export-type="image" style="background:#4f46e5; color:#fff; padding:2px 6px; font-size:11px; border-radius:4px; border:none; display:flex; align-items:center; gap:2px; box-shadow:0 1px 2px rgba(0,0,0,0.1);" title="Export as Image">
                                 📷 Image
                             </button>
-                            <button class="btn-action" onclick="event.stopPropagation(); exportSectorCard(this, '${count}', '${escapeHtml(s.name).replace(/'/g, "\\'")}', '${escapeHtml(s.transporter || '').replace(/'/g, "\\'")}', 'pdf')" style="background:#dc2626; color:#fff; padding:2px 6px; font-size:11px; border-radius:4px; border:none; display:flex; align-items:center; gap:2px; box-shadow:0 1px 2px rgba(0,0,0,0.1);" title="Export as PDF">
+                            <button class="btn-action btn-app-export-card" data-count="${escapeHtml(count)}" data-sector="${escapeHtml(s.name)}" data-transporter="${escapeHtml(s.transporter || '')}" data-export-type="pdf" style="background:#dc2626; color:#fff; padding:2px 6px; font-size:11px; border-radius:4px; border:none; display:flex; align-items:center; gap:2px; box-shadow:0 1px 2px rgba(0,0,0,0.1);" title="Export as PDF">
                                 📄 PDF
                             </button>
                         </div>
@@ -1506,7 +1626,7 @@ function toggleActiveShopsDetails() {
             
             return `
                 <div class="card" style="border:1px solid #e2e8f0; box-shadow:none; margin-bottom:15px; grid-column: 1 / -1;">
-                    <div class="card-header" style="background:#f8fafc; border-bottom:1px solid #e2e8f0; font-weight:700; color:#0f172a; font-size:15px;">${title} (${uniqueShops.length} Shops)</div>
+                    <div class="card-header" style="background:#f8fafc; border-bottom:1px solid #e2e8f0; font-weight:700; color:#0f172a; font-size:15px;">${escapeHtml(title)} (${uniqueShops.length} Shops)</div>
                     <div class="card-body" style="display:grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap:15px; padding:15px;">
                         ${uniqueShops.map(sh => {
                             const commEntries = Object.entries(sh.comms).filter(([_, v]) => parseFloat(v) > 0);
@@ -1531,7 +1651,7 @@ function toggleActiveShopsDetails() {
                                 commList = commEntries.map(([k, v]) => {
                                     const label = getCommLabel(k);
                                     return `<span style="background:#f1f5f9; color:#1e293b; padding:4px 10px; border-radius:6px; font-size:12px; border:1px solid #cbd5e1; font-weight:700; display:inline-flex; align-items:center; gap:5px;">
-                                        <span style="font-size:13px;">📦</span> <span>${label}:</span> <strong style="color:#2563eb;">${parseFloat(v).toFixed(2)} Qt</strong>
+                                        <span style="font-size:13px;">📦</span> <span>${escapeHtml(label)}:</span> <strong style="color:#2563eb;">${parseFloat(v).toFixed(2)} Qt</strong>
                                     </span>`;
                                 }).join('');
                             } else {
@@ -1544,7 +1664,7 @@ function toggleActiveShopsDetails() {
                                 <div style="border:1px solid #e2e8f0; padding:12px; border-radius:8px; background:white;">
                                     <div style="font-weight:700; color:#1e293b; margin-bottom:8px; font-size:14px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;" title="${escapeHtml(sh.name)}">${escapeHtml(sh.name)}</div>
                                     <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:10px; flex-wrap:wrap; gap:6px;">
-                                        <span style="font-size:12px; color:#64748b;">Code: ${sh.code}</span>
+                                        <span style="font-size:12px; color:#64748b;">Code: ${escapeHtml(sh.code)}</span>
                                         <div style="display:flex; gap:6px; align-items:center;">
                                             <span style="font-weight:800; color:#2563eb; background:#eff6ff; padding:2px 8px; border-radius:10px; font-size:12px;" title="Dispatched / Lifted Quantity">Lifted: ${(parseFloat(sh.dispatch)||0).toFixed(2)} Qt</span>
                                             <span style="font-weight:800; color:${colorClass}; background:#f1f5f9; padding:2px 8px; border-radius:10px; font-size:12px;" title="Total Quantity">Total: ${(parseFloat(sh.dispatch)||0).toFixed(2)} Qt</span>
@@ -1748,7 +1868,7 @@ function displayNfsaDaterangeAnalytics(analytics) {
     // Set subtitle/dates
     const subtitleEl = document.getElementById('drAnalyticsSubtitle');
     if (subtitleEl && analytics.fromDate && analytics.toDate) {
-        subtitleEl.innerHTML = `📅 तिथि सीमा (Date Range): <strong>${analytics.fromDate} से ${analytics.toDate}</strong>`;
+        subtitleEl.innerHTML = `📅 तिथि सीमा (Date Range): <strong>${escapeHtml(analytics.fromDate)} से ${escapeHtml(analytics.toDate)}</strong>`;
         subtitleEl.style.color = '#4f46e5';
     }
     
@@ -1881,7 +2001,7 @@ function autoDisplayLatestSchemeAnalytics(scheme, mode, reports) {
             
             const subtitleEl = document.getElementById('analyticsSubtitle');
             if (subtitleEl) {
-                subtitleEl.innerHTML = `📅 माह (Month): <strong>${getMonthName(latest.month)} ${latest.year}</strong> (नवीनतम रिपोर्ट: ${new Date(latest.generated_at).toLocaleDateString('en-GB')})`;
+                subtitleEl.innerHTML = `📅 माह (Month): <strong>${escapeHtml(getMonthName(latest.month))} ${escapeHtml(latest.year)}</strong> (नवीनतम रिपोर्ट: ${escapeHtml(new Date(latest.generated_at).toLocaleDateString('en-GB'))})`;
                 subtitleEl.style.color = 'var(--text-secondary)';
             }
             if (typeof initBalanceReportControls === 'function') {
@@ -1904,7 +2024,7 @@ function autoDisplayLatestSchemeAnalytics(scheme, mode, reports) {
             
             const subtitleEl = document.getElementById('drAnalyticsSubtitle');
             if (subtitleEl) {
-                subtitleEl.innerHTML = `📅 तिथि सीमा (Date Range): <strong>${latest.from_date || insights.fromDate} से ${latest.to_date || insights.toDate}</strong> (नवीनतम रिपोर्ट: ${new Date(latest.generated_at).toLocaleDateString('en-GB')})`;
+                subtitleEl.innerHTML = `📅 तिथि सीमा (Date Range): <strong>${escapeHtml(latest.from_date || insights.fromDate)} से ${escapeHtml(latest.to_date || insights.toDate)}</strong> (नवीनतम रिपोर्ट: ${escapeHtml(new Date(latest.generated_at).toLocaleDateString('en-GB'))})`;
                 subtitleEl.style.color = '#4f46e5';
             }
         }
@@ -1928,7 +2048,7 @@ function autoDisplayLatestSchemeAnalytics(scheme, mode, reports) {
 
         const subtitleEl = document.getElementById(`${scheme}AnalyticsSubtitle`);
         if (subtitleEl) {
-            subtitleEl.innerHTML = `📅 माह (Month): <strong>${getMonthName(latest.month)} ${latest.year}</strong> (नवीनतम रिपोर्ट: ${new Date(latest.generated_at).toLocaleDateString('en-GB')})`;
+            subtitleEl.innerHTML = `📅 माह (Month): <strong>${escapeHtml(getMonthName(latest.month))} ${escapeHtml(latest.year)}</strong> (नवीनतम रिपोर्ट: ${escapeHtml(new Date(latest.generated_at).toLocaleDateString('en-GB'))})`;
             subtitleEl.style.color = 'var(--text-secondary)';
         }
         if (typeof initBalanceReportControls === 'function') {
@@ -2055,17 +2175,18 @@ async function loadReports() {
 
         tbody.innerHTML = reports.map(r => {
             const schemeLabel = r.scheme === 'nfsa_daterange' ? 'NFSA DR' : (r.scheme || 'NFSA').toUpperCase();
+            const safeExcelUrl = _appSafeHttpUrl(r.downloadUrl || `/reports/${encodeURIComponent(r.filename || '')}`, true) || '#';
 
             return `
-            <tr data-id="${r.id}" class="report-row">
+            <tr data-id="${escapeHtml(r.id)}" class="report-row">
                 <td class="text-center">
-                    <input type="checkbox" class="report-checkbox custom-checkbox" value="${r.id}" onchange="updateDeleteButtonVisibility('nfsa')">
+                    <input type="checkbox" class="report-checkbox custom-checkbox" value="${escapeHtml(r.id)}" onchange="updateDeleteButtonVisibility('nfsa')">
                 </td>
                 <td>
-                    <span class="badge-premium">${schemeLabel}</span>
+                    <span class="badge-premium">${escapeHtml(schemeLabel)}</span>
                 </td>
                 <td style="font-weight: 600; color: var(--text-main, #eef2ff);">
-                    ${getMonthName(r.month)} ${r.year}
+                    ${escapeHtml(getMonthName(r.month))} ${escapeHtml(r.year)}
                 </td>
                 <td style="font-family: 'JetBrains Mono', monospace; font-size: 13px; color: var(--text-main, #eef2ff);">
                     ${parseFloat(r.total_allocation || 0).toLocaleString(undefined, {minimumFractionDigits: 2})}
@@ -2077,28 +2198,28 @@ async function loadReports() {
                     ${(parseFloat(r.receipt_percentage || 0)).toFixed(2)}%
                 </td>
                 <td style="font-size: 13px; color: var(--text-muted, #94a3b8); line-height: 1.4;">
-                    <div style="font-weight: 600; color: var(--text-main, #eef2ff);">${new Date(r.generated_at).toLocaleDateString('en-GB')}</div>
-                    <div style="opacity: 0.8; font-size: 11px;">${new Date(r.generated_at).toLocaleTimeString([], {hour: '2-digit', minute:'2-digit'})}</div>
+                    <div style="font-weight: 600; color: var(--text-main, #eef2ff);">${escapeHtml(new Date(r.generated_at).toLocaleDateString('en-GB'))}</div>
+                    <div style="opacity: 0.8; font-size: 11px;">${escapeHtml(new Date(r.generated_at).toLocaleTimeString([], {hour: '2-digit', minute:'2-digit'}))}</div>
                 </td>
                 <td>
                     <div class="action-btn-group">
-                        <button class="btn-action btn-action-view" onclick="viewReport('${r.id}')" title="View Details">
+                        <button class="btn-action btn-action-view" data-app-action="view-report" data-id="${escapeHtml(r.id)}" title="View Details">
                             <span>👁️</span> View
                         </button>
-                        <a href="${r.downloadUrl || `/reports/${r.filename}`}" class="btn-action btn-action-excel" title="Download Excel" download>
+                        <a href="${escapeHtml(safeExcelUrl)}" class="btn-action btn-action-excel" title="Download Excel" download>
                             <span>📥</span> Excel
                         </a>
-                        <button class="btn-action btn-action-pdf" onclick="generatePDF('${r.id}', event)" title="Export PDF">
+                        <button class="btn-action btn-action-pdf" data-app-action="gen-pdf" data-id="${escapeHtml(r.id)}" title="Export PDF">
                             <span>📄</span> PDF
                         </button>
                         ${(r.scheme || 'nfsa') === 'nfsa' ? `
-                        <button class="btn-action" onclick="showAdvancedAnalyticsModal('${r.id}')" title="Advanced Analytics / उन्नत विश्लेषण" style="background:linear-gradient(135deg,#0b2545,#1e3a8a);color:#fff;">
+                        <button class="btn-action" data-app-action="adv-analytics" data-id="${escapeHtml(r.id)}" title="Advanced Analytics / उन्नत विश्लेषण" style="background:linear-gradient(135deg,#0b2545,#1e3a8a);color:#fff;">
                             <span>📊</span> विश्लेषण
                         </button>` : ''}
-                        <button class="btn-action" onclick="openEmailModal('${r.id}', '${r.scheme || 'nfsa'}')" title="Email Report" style="background:linear-gradient(135deg,#4f46e5,#7c3aed);color:#fff;">
+                        <button class="btn-action" data-app-action="email-report" data-id="${escapeHtml(r.id)}" data-scheme="${escapeHtml(r.scheme || 'nfsa')}" title="Email Report" style="background:linear-gradient(135deg,#4f46e5,#7c3aed);color:#fff;">
                             <span>✉️</span> Email
                         </button>
-                        <button class="btn-action btn-action-delete" onclick="deleteReport('${r.id}')" title="Remove Report">
+                        <button class="btn-action btn-action-delete" data-app-action="delete-report" data-id="${escapeHtml(r.id)}" title="Remove Report">
                             <span>🗑️</span> Delete
                         </button>
                     </div>
@@ -2141,37 +2262,37 @@ async function loadDaterangeReports() {
         }
 
         tbody.innerHTML = reports.map(r => {
-            const dateStr = formatDateToDMY(r.generated_at);
+            const safeExcelUrl = `/reports/${encodeURIComponent(r.filename || '')}`;
             return `
-            <tr data-id="${r.id}" class="report-row">
+            <tr data-id="${escapeHtml(r.id)}" class="report-row">
                 <td class="text-center">
-                    <input type="checkbox" class="nfsa_daterange-report-checkbox custom-checkbox" value="${r.id}" onchange="updateDeleteButtonVisibility('nfsa_daterange')">
+                    <input type="checkbox" class="nfsa_daterange-report-checkbox custom-checkbox" value="${escapeHtml(r.id)}" onchange="updateDeleteButtonVisibility('nfsa_daterange')">
                 </td>
                 <td>
                     <span class="badge-premium" style="background:#4f46e5;">NFSA DR</span>
                 </td>
                 <td style="font-weight: 600; color: var(--text-main, #eef2ff);">
-                    ${r.from_date && r.to_date ? `${r.from_date} - ${r.to_date}` : `${getMonthName(r.month)} ${r.year}`}
+                    ${r.from_date && r.to_date ? `${escapeHtml(r.from_date)} - ${escapeHtml(r.to_date)}` : `${escapeHtml(getMonthName(r.month))} ${escapeHtml(r.year)}`}
                 </td>
                 <td style="color: #4f46e5; font-weight: 800;">
                     ${(parseFloat(r.total_dispatch) || 0).toLocaleString(undefined, {minimumFractionDigits: 2})} Qt.
                 </td>
                 <td style="font-size: 13px; color: var(--text-muted, #94a3b8); line-height: 1.4;">
-                    <div style="font-weight: 600; color: var(--text-main, #eef2ff);">${new Date(r.generated_at).toLocaleDateString('en-GB')}</div>
-                    <div style="opacity: 0.8; font-size: 11px;">${new Date(r.generated_at).toLocaleTimeString([], {hour: '2-digit', minute:'2-digit'})}</div>
+                    <div style="font-weight: 600; color: var(--text-main, #eef2ff);">${escapeHtml(new Date(r.generated_at).toLocaleDateString('en-GB'))}</div>
+                    <div style="opacity: 0.8; font-size: 11px;">${escapeHtml(new Date(r.generated_at).toLocaleTimeString([], {hour: '2-digit', minute:'2-digit'}))}</div>
                 </td>
                 <td>
                     <div class="action-btn-group">
-                        <button class="btn-action btn-action-view" onclick="viewReport('${r.id}')" title="View Details">
+                        <button class="btn-action btn-action-view" data-app-action="view-report" data-id="${escapeHtml(r.id)}" title="View Details">
                             <span>👁️</span> View
                         </button>
-                        <a href="/reports/${r.filename}" class="btn-action btn-action-excel" title="Download Excel" download>
+                        <a href="${escapeHtml(safeExcelUrl)}" class="btn-action btn-action-excel" title="Download Excel" download>
                             <span>📥</span> Excel
                         </a>
-                        <button class="btn-action btn-action-pdf" onclick="generatePDF('${r.id}', event)" title="Export PDF">
+                        <button class="btn-action btn-action-pdf" data-app-action="gen-pdf" data-id="${escapeHtml(r.id)}" title="Export PDF">
                             <span>📄</span> PDF
                         </button>
-                        <button class="btn-action btn-action-delete" onclick="deleteReport('${r.id}')" title="Remove Report">
+                        <button class="btn-action btn-action-delete" data-app-action="delete-report" data-id="${escapeHtml(r.id)}" title="Remove Report">
                             <span>🗑️</span> Delete
                         </button>
                     </div>
@@ -2209,24 +2330,24 @@ async function loadMDMReports() {
         }
 
         tbody.innerHTML = reports.map(r => `
-            <tr data-id="${r.id}" class="report-row">
-                <td class="text-center"><input type="checkbox" class="mdm-report-checkbox custom-checkbox" value="${r.id}" onchange="updateDeleteButtonVisibility('mdm')"></td>
+            <tr data-id="${escapeHtml(r.id)}" class="report-row">
+                <td class="text-center"><input type="checkbox" class="mdm-report-checkbox custom-checkbox" value="${escapeHtml(r.id)}" onchange="updateDeleteButtonVisibility('mdm')"></td>
                 <td><span class="badge-premium">MDM</span></td>
-                <td style="font-weight: 600; color: var(--text-main, #eef2ff);">${getMonthName(r.month)} ${r.year}</td>
+                <td style="font-weight: 600; color: var(--text-main, #eef2ff);">${escapeHtml(getMonthName(r.month))} ${escapeHtml(r.year)}</td>
                 <td style="font-family: 'JetBrains Mono', monospace; font-size: 13px; color: var(--text-main, #eef2ff);">${parseFloat(r.total_allocation || 0).toFixed(2)}</td>
                 <td style="color:${getStatusColor(r.dispatch_percentage)}; font-weight: 800;">${parseFloat(r.dispatch_percentage || 0).toFixed(2)}%</td>
                 <td style="color: var(--text-main, #eef2ff); font-weight: 600;">${parseFloat(r.receipt_percentage || 0).toFixed(2)}%</td>
                 <td style="font-size: 13px; color: var(--text-muted, #94a3b8); line-height: 1.4;">
-                    <div style="font-weight: 600; color: var(--text-main, #eef2ff);">${new Date(r.generated_at).toLocaleDateString('en-GB')}</div>
-                    <div style="opacity: 0.8; font-size: 11px;">${new Date(r.generated_at).toLocaleTimeString([], {hour: '2-digit', minute:'2-digit'})}</div>
+                    <div style="font-weight: 600; color: var(--text-main, #eef2ff);">${escapeHtml(new Date(r.generated_at).toLocaleDateString('en-GB'))}</div>
+                    <div style="opacity: 0.8; font-size: 11px;">${escapeHtml(new Date(r.generated_at).toLocaleTimeString([], {hour: '2-digit', minute:'2-digit'}))}</div>
                 </td>
                 <td>
                     <div class="action-btn-group">
-                        <button class="btn-action btn-action-view" onclick="viewReport('${r.id}')" title="View Details"><span>👁️</span> View</button>
-                        <a href="/reports/${r.filename}" class="btn-action btn-action-excel" download><span>📥</span> Excel</a>
-                        <button class="btn-action btn-action-pdf" onclick="generatePDF('${r.id}', event)"><span>📄</span> PDF</button>
-                        <button class="btn-action" onclick="openEmailModal('${r.id}', 'mdm')" title="Email Report" style="background:linear-gradient(135deg,#4f46e5,#7c3aed);color:#fff;"><span>✉️</span> Email</button>
-                        <button class="btn-action btn-action-delete" onclick="deleteReport('${r.id}')" title="Remove Report"><span>🗑️</span> Delete</button>
+                        <button class="btn-action btn-action-view" data-app-action="view-report" data-id="${escapeHtml(r.id)}" title="View Details"><span>👁️</span> View</button>
+                        <a href="/reports/${encodeURIComponent(r.filename || '')}" class="btn-action btn-action-excel" download><span>📥</span> Excel</a>
+                        <button class="btn-action btn-action-pdf" data-app-action="gen-pdf" data-id="${escapeHtml(r.id)}"><span>📄</span> PDF</button>
+                        <button class="btn-action" data-app-action="email-report" data-id="${escapeHtml(r.id)}" data-scheme="mdm" title="Email Report" style="background:linear-gradient(135deg,#4f46e5,#7c3aed);color:#fff;"><span>✉️</span> Email</button>
+                        <button class="btn-action btn-action-delete" data-app-action="delete-report" data-id="${escapeHtml(r.id)}" title="Remove Report"><span>🗑️</span> Delete</button>
                     </div>
                 </td>
             </tr>
@@ -2260,24 +2381,24 @@ async function loadICDSReports() {
         }
 
         tbody.innerHTML = reports.map(r => `
-            <tr data-id="${r.id}" class="report-row">
-                <td class="text-center"><input type="checkbox" class="icds-report-checkbox custom-checkbox" value="${r.id}" onchange="updateDeleteButtonVisibility('icds')"></td>
+            <tr data-id="${escapeHtml(r.id)}" class="report-row">
+                <td class="text-center"><input type="checkbox" class="icds-report-checkbox custom-checkbox" value="${escapeHtml(r.id)}" onchange="updateDeleteButtonVisibility('icds')"></td>
                 <td><span class="badge-premium">ICDS</span></td>
-                <td style="font-weight: 600; color: var(--text-main, #eef2ff);">${getMonthName(r.month)} ${r.year}</td>
+                <td style="font-weight: 600; color: var(--text-main, #eef2ff);">${escapeHtml(getMonthName(r.month))} ${escapeHtml(r.year)}</td>
                 <td style="font-family: 'JetBrains Mono', monospace; font-size: 13px; color: var(--text-main, #eef2ff);">${parseFloat(r.total_allocation || 0).toLocaleString(undefined, {minimumFractionDigits: 2})}</td>
                 <td style="color:${getStatusColor(r.dispatch_percentage)}; font-weight: 800;">${(parseFloat(r.dispatch_percentage) || 0).toFixed(2)}%</td>
                 <td style="color: var(--text-main, #eef2ff); font-weight: 600;">${(parseFloat(r.receipt_percentage || 0)).toFixed(2)}%</td>
                 <td style="font-size: 13px; color: var(--text-muted, #94a3b8); line-height: 1.4;">
-                    <div style="font-weight: 600; color: var(--text-main, #eef2ff);">${new Date(r.generated_at).toLocaleDateString('en-GB')}</div>
-                    <div style="opacity: 0.8; font-size: 11px;">${new Date(r.generated_at).toLocaleTimeString([], {hour: '2-digit', minute:'2-digit'})}</div>
+                    <div style="font-weight: 600; color: var(--text-main, #eef2ff);">${escapeHtml(new Date(r.generated_at).toLocaleDateString('en-GB'))}</div>
+                    <div style="opacity: 0.8; font-size: 11px;">${escapeHtml(new Date(r.generated_at).toLocaleTimeString([], {hour: '2-digit', minute:'2-digit'}))}</div>
                 </td>
                 <td>
                     <div class="action-btn-group">
-                        <button class="btn-action btn-action-view" onclick="viewReport('${r.id}')" title="View Details"><span>👁️</span> View</button>
-                        <a href="/reports/${r.filename}" class="btn-action btn-action-excel" download><span>📥</span> Excel</a>
-                        <button class="btn-action btn-action-pdf" onclick="generatePDF('${r.id}', event)"><span>📄</span> PDF</button>
-                        <button class="btn-action" onclick="openEmailModal('${r.id}', 'icds')" title="Email Report" style="background:linear-gradient(135deg,#4f46e5,#7c3aed);color:#fff;"><span>✉️</span> Email</button>
-                        <button class="btn-action btn-action-delete" onclick="deleteReport('${r.id}')" title="Remove Report"><span>🗑️</span> Delete</button>
+                        <button class="btn-action btn-action-view" data-app-action="view-report" data-id="${escapeHtml(r.id)}" title="View Details"><span>👁️</span> View</button>
+                        <a href="/reports/${encodeURIComponent(r.filename || '')}" class="btn-action btn-action-excel" download><span>📥</span> Excel</a>
+                        <button class="btn-action btn-action-pdf" data-app-action="gen-pdf" data-id="${escapeHtml(r.id)}"><span>📄</span> PDF</button>
+                        <button class="btn-action" data-app-action="email-report" data-id="${escapeHtml(r.id)}" data-scheme="icds" title="Email Report" style="background:linear-gradient(135deg,#4f46e5,#7c3aed);color:#fff;"><span>✉️</span> Email</button>
+                        <button class="btn-action btn-action-delete" data-app-action="delete-report" data-id="${escapeHtml(r.id)}" title="Remove Report"><span>🗑️</span> Delete</button>
                     </div>
                 </td>
             </tr>
@@ -2311,26 +2432,26 @@ async function loadWelfareReports() {
         }
 
         tbody.innerHTML = reports.map(r => `
-            <tr data-id="${r.id}" class="report-row">
+            <tr data-id="${escapeHtml(r.id)}" class="report-row">
                 <td class="text-center">
-                    <input type="checkbox" class="welfare-report-checkbox custom-checkbox" value="${r.id}" onchange="updateDeleteButtonVisibility('welfare')">
+                    <input type="checkbox" class="welfare-report-checkbox custom-checkbox" value="${escapeHtml(r.id)}" onchange="updateDeleteButtonVisibility('welfare')">
                 </td>
                 <td><span class="badge-premium">WELFARE</span></td>
-                <td style="font-weight: 600; color: var(--text-main, #eef2ff);">${getMonthName(r.month)} ${r.year}</td>
+                <td style="font-weight: 600; color: var(--text-main, #eef2ff);">${escapeHtml(getMonthName(r.month))} ${escapeHtml(r.year)}</td>
                 <td style="font-family: 'JetBrains Mono', monospace; font-size: 13px; color: var(--text-main, #eef2ff);">${parseFloat(r.total_allocation || 0).toLocaleString(undefined, {minimumFractionDigits: 2})}</td>
                 <td style="color:${getStatusColor(r.dispatch_percentage)}; font-weight: 800;">${(parseFloat(r.dispatch_percentage) || 0).toFixed(2)}%</td>
                 <td style="color: var(--text-main, #eef2ff); font-weight: 600;">${(parseFloat(r.receipt_percentage || 0)).toFixed(2)}%</td>
                 <td style="font-size: 13px; color: var(--text-muted, #94a3b8); line-height: 1.4;">
-                    <div style="font-weight: 600; color: var(--text-main, #eef2ff);">${new Date(r.generated_at).toLocaleDateString('en-GB')}</div>
-                    <div style="opacity: 0.8; font-size: 11px;">${new Date(r.generated_at).toLocaleTimeString([], {hour: '2-digit', minute:'2-digit'})}</div>
+                    <div style="font-weight: 600; color: var(--text-main, #eef2ff);">${escapeHtml(new Date(r.generated_at).toLocaleDateString('en-GB'))}</div>
+                    <div style="opacity: 0.8; font-size: 11px;">${escapeHtml(new Date(r.generated_at).toLocaleTimeString([], {hour: '2-digit', minute:'2-digit'}))}</div>
                 </td>
                 <td>
                     <div class="action-btn-group">
-                        <button class="btn-action btn-action-view" onclick="viewReport('${r.id}')" title="View Details"><span>👁️</span> View</button>
-                        <a href="/reports/${r.filename}" class="btn-action btn-action-excel" download><span>📥</span> Excel</a>
-                        <button class="btn-action btn-action-pdf" onclick="generatePDF('${r.id}', event)"><span>📄</span> PDF</button>
-                        <button class="btn-action" onclick="openEmailModal('${r.id}', 'welfare')" title="Email Report" style="background:linear-gradient(135deg,#4f46e5,#7c3aed);color:#fff;"><span>✉️</span> Email</button>
-                        <button class="btn-action btn-action-delete" onclick="deleteReport('${r.id}')" title="Remove Report"><span>🗑️</span> Delete</button>
+                        <button class="btn-action btn-action-view" data-app-action="view-report" data-id="${escapeHtml(r.id)}" title="View Details"><span>👁️</span> View</button>
+                        <a href="/reports/${encodeURIComponent(r.filename || '')}" class="btn-action btn-action-excel" download><span>📥</span> Excel</a>
+                        <button class="btn-action btn-action-pdf" data-app-action="gen-pdf" data-id="${escapeHtml(r.id)}"><span>📄</span> PDF</button>
+                        <button class="btn-action" data-app-action="email-report" data-id="${escapeHtml(r.id)}" data-scheme="welfare" title="Email Report" style="background:linear-gradient(135deg,#4f46e5,#7c3aed);color:#fff;"><span>✉️</span> Email</button>
+                        <button class="btn-action btn-action-delete" data-app-action="delete-report" data-id="${escapeHtml(r.id)}" title="Remove Report"><span>🗑️</span> Delete</button>
                     </div>
                 </td>
             </tr>
@@ -2580,18 +2701,18 @@ async function loadEmailLogs() {
 
             html += `
                 <tr style="border-bottom:1px solid var(--border);">
-                    <td style="padding:10px 14px; color:var(--text-muted); font-weight:500; white-space:nowrap;">${dateStr}</td>
-                    <td style="padding:10px 14px; font-weight:600; color:var(--text-main);">${log.recipient || 'N/A'}</td>
+                    <td style="padding:10px 14px; color:var(--text-muted); font-weight:500; white-space:nowrap;">${escapeHtml(dateStr)}</td>
+                    <td style="padding:10px 14px; font-weight:600; color:var(--text-main);">${escapeHtml(log.recipient || 'N/A')}</td>
                     <td style="padding:10px 14px; color:var(--text-main); font-weight:500;">
-                        ${log.subject || (log.filename ? log.filename : 'Report Email')}
+                        ${escapeHtml(log.subject || (log.filename ? log.filename : 'Report Email'))}
                     </td>
                     <td style="padding:10px 14px;">
                         <span style="padding:3px 8px; border-radius:12px; font-size:11px; font-weight:700; ${badgeStyle}">
                             ${statusText}
                         </span>
                     </td>
-                    <td style="padding:10px 14px; color:${isSuccess ? 'var(--text-muted)' : '#ef4444'}; font-size:11px; max-width:200px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;" title="${detailText}">
-                        ${detailText}
+                    <td style="padding:10px 14px; color:${isSuccess ? 'var(--text-muted)' : '#ef4444'}; font-size:11px; max-width:200px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;" title="${escapeHtml(detailText)}">
+                        ${escapeHtml(detailText)}
                     </td>
                 </tr>
             `;
@@ -2601,7 +2722,7 @@ async function loadEmailLogs() {
         listEl.innerHTML = html;
 
     } catch (err) {
-        listEl.innerHTML = `<div style="padding:20px; text-align:center; color:#ef4444; font-size:13px;">❌ Error loading logs: ${err.message}</div>`;
+        listEl.innerHTML = `<div style="padding:20px; text-align:center; color:#ef4444; font-size:13px;">❌ Error loading logs: ${escapeHtml(err.message)}</div>`;
     }
 }
 
@@ -2700,7 +2821,7 @@ async function saveEmailSchedule() {
             throw new Error(data.error || 'Failed to save schedule');
         }
     } catch (err) {
-        if (statusMsg) { statusMsg.style.color = '#991b1b'; statusMsg.innerHTML = '❌ ' + err.message; }
+        if (statusMsg) { statusMsg.style.color = '#991b1b'; statusMsg.textContent = '❌ ' + err.message; }
     } finally {
         if (btn) { btn.disabled = false; btn.innerHTML = '💾 Save Schedule'; }
     }
@@ -2783,10 +2904,10 @@ function loadEmailSchemeGrid() {
             
             grid.innerHTML = filteredData.map(p => `
                 <div style="background:#f8fafc; padding:10px; border-radius:8px; border:1px solid #e2e8f0; display:flex; align-items:center; gap:10px;">
-                    <input type="checkbox" class="email-period-check history-check" onchange="updateEmailEstimate()" data-month="${p.month}" data-year="${p.year}" data-scheme="${p.scheme}">
+                    <input type="checkbox" class="email-period-check history-check" onchange="updateEmailEstimate()" data-month="${escapeHtml(p.month)}" data-year="${escapeHtml(p.year)}" data-scheme="${escapeHtml(p.scheme)}">
                     <div style="flex:1;">
-                        <div style="font-weight:700; font-size:12px; color:#1e293b;">${p.scheme.toUpperCase()}</div>
-                        <div style="font-size:11px; color:#475569;">${getMonthName(p.month)} ${p.year}</div>
+                        <div style="font-weight:700; font-size:12px; color:#1e293b;">${escapeHtml(String(p.scheme).toUpperCase())}</div>
+                        <div style="font-size:11px; color:#475569;">${escapeHtml(getMonthName(p.month))} ${escapeHtml(p.year)}</div>
                     </div>
                 </div>
             `).join('');
@@ -2833,7 +2954,7 @@ async function generateFreshSchemeForEmail(item, statusDiv, index, total) {
     return new Promise((resolve, reject) => {
         const pollInt = setInterval(async () => {
             try {
-                let statusEndpoint = (item.scheme && item.scheme !== 'nfsa' && item.scheme !== 'nfsa_daterange') ? `api/generate-${item.scheme}-status/${requestId}` : `api/generate-status/${requestId}`;
+                let statusEndpoint = (item.scheme && item.scheme !== 'nfsa' && item.scheme !== 'nfsa_daterange') ? `api/generate-${encodeURIComponent(item.scheme)}-status/${encodeURIComponent(requestId)}` : `api/generate-status/${encodeURIComponent(requestId)}`;
                 const statusRes = await fetch(statusEndpoint);
                 if (!statusRes.ok) return;
                 const statusData = await statusRes.json();
@@ -2850,7 +2971,7 @@ async function generateFreshSchemeForEmail(item, statusDiv, index, total) {
                 }
 
                 if (statusDiv) {
-                    statusDiv.innerHTML = `🔄 [${index}/${total}] Fresh ${item.scheme.toUpperCase()} (${pct}%): ${msg}`;
+                    statusDiv.textContent = `🔄 [${index}/${total}] Fresh ${String(item.scheme).toUpperCase()} (${pct}%): ${msg}`;
                 }
 
                 if (statusData.status === 'complete') {
@@ -2934,7 +3055,7 @@ async function submitGlobalEmail(event) {
 
         // Step 1: Send history reports instantly (no scraping)
         if (historySchemes.length > 0) {
-            if (statusDiv) statusDiv.innerHTML = `📂 Sending ${histCount} cached report(s) from history to ${to}...`;
+            if (statusDiv) statusDiv.textContent = `📂 Sending ${histCount} cached report(s) from history to ${to}...`;
             const res = await fetch('/api/email-bundle', {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
@@ -2983,7 +3104,7 @@ async function submitGlobalEmail(event) {
                 }
             }
 
-            if (statusDiv) statusDiv.innerHTML = `✉️ Emailing freshly generated report(s) to ${to}...`;
+            if (statusDiv) statusDiv.textContent = `✉️ Emailing freshly generated report(s) to ${to}...`;
             const res = await fetch('/api/email-bundle', {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
@@ -3014,7 +3135,7 @@ async function submitGlobalEmail(event) {
                 statusDiv.style.background = 'rgba(245, 158, 11, 0.15)';
                 statusDiv.style.color = '#b45309';
                 statusDiv.style.border = '1px solid rgba(245, 158, 11, 0.3)';
-                statusDiv.innerHTML = `⚠️ ${warnText}`;
+                statusDiv.textContent = `⚠️ ${warnText}`;
             }
             showToast(`⚠️ Mail Task Warning: ${warnText}`, 'warning', 7000);
         } else if (successCount > 0) {
@@ -3023,7 +3144,7 @@ async function submitGlobalEmail(event) {
                 statusDiv.style.background = 'rgba(16, 185, 129, 0.15)';
                 statusDiv.style.color = '#047857';
                 statusDiv.style.border = '1px solid rgba(16, 185, 129, 0.3)';
-                statusDiv.innerHTML = `<div style="display:flex; align-items:center; gap:8px; font-weight:600;"><span style="font-size:16px;">🎉</span> ${successText}</div>`;
+                statusDiv.innerHTML = `<div style="display:flex; align-items:center; gap:8px; font-weight:600;"><span style="font-size:16px;">🎉</span> ${escapeHtml(successText)}</div>`;
             }
             showToast(`📧 ${successText}`, 'success', 7000);
         }
@@ -3190,13 +3311,15 @@ function addEmailSelection() {
             const div = document.createElement('div');
             div.style = "background:#f0f9ff; padding:10px; border-radius:8px; border:1px solid #bae6fd; display:flex; align-items:center; gap:10px; animation: slideIn 0.3s ease-out;";
             div.innerHTML = `
-                <input type="checkbox" class="email-period-check" onchange="updateEmailEstimate()" data-month="${month}" data-year="${year}" data-scheme="${s}" checked>
+                <input type="checkbox" class="email-period-check" onchange="updateEmailEstimate()" data-month="${escapeHtml(month)}" data-year="${escapeHtml(year)}" data-scheme="${escapeHtml(s)}" checked>
                 <div style="flex:1;">
-                    <div style="font-weight:700; font-size:12px; color:#0369a1;">${s.toUpperCase()}</div>
-                    <div style="font-size:11px; color:#0c4a6e;">${getMonthName(month)} ${year}</div>
+                    <div style="font-weight:700; font-size:12px; color:#0369a1;">${escapeHtml(s.toUpperCase())}</div>
+                    <div style="font-size:11px; color:#0c4a6e;">${escapeHtml(getMonthName(month))} ${escapeHtml(year)}</div>
                 </div>
-                <button type="button" onclick="this.parentElement.remove(); updateEmailEstimate();" style="background:none; border:none; color:#0369a1; cursor:pointer; font-size:16px;">&times;</button>
+                <button type="button" style="background:none; border:none; color:#0369a1; cursor:pointer; font-size:16px;">&times;</button>
             `;
+            const remBtn = div.querySelector('button');
+            if (remBtn) remBtn.addEventListener('click', () => { div.remove(); updateEmailEstimate(); });
             grid.prepend(div);
             updateEmailEstimate();
         }
@@ -3208,7 +3331,7 @@ function addEmailSelection() {
  */
 async function viewReport(id) {
     try {
-        const res = await fetch(`api/reports/${id}`);
+        const res = await fetch(`api/reports/${encodeURIComponent(id)}`);
         const data = await res.json();
 
         if (!data.insights) {
@@ -3292,9 +3415,9 @@ async function viewReport(id) {
             const subtitleEl = document.getElementById(subtitleId);
             if (subtitleEl) {
                 if (isDaterange) {
-                    subtitleEl.innerHTML = `📅 तिथि सीमा (Date Range): <strong>${data.from_date || insights.fromDate} से ${data.to_date || insights.toDate}</strong> (रिपोर्ट निर्माण: ${new Date(data.generated_at).toLocaleDateString('en-GB')})`;
+                    subtitleEl.innerHTML = `📅 तिथि सीमा (Date Range): <strong>${escapeHtml(data.from_date || insights.fromDate)} से ${escapeHtml(data.to_date || insights.toDate)}</strong> (रिपोर्ट निर्माण: ${escapeHtml(new Date(data.generated_at).toLocaleDateString('en-GB'))})`;
                 } else {
-                    subtitleEl.innerHTML = `📅 Viewing historical report: <strong>${getMonthName(data.month)} ${data.year}</strong> (Generated: ${new Date(data.generated_at).toLocaleDateString('en-GB')})`;
+                    subtitleEl.innerHTML = `📅 Viewing historical report: <strong>${escapeHtml(getMonthName(data.month))} ${escapeHtml(data.year)}</strong> (Generated: ${escapeHtml(new Date(data.generated_at).toLocaleDateString('en-GB'))})`;
                 }
                 subtitleEl.style.color = '#4f46e5';
             }
@@ -3317,7 +3440,7 @@ async function viewReport(id) {
 async function deleteReport(id) {
     if (!confirm('Are you sure you want to delete this report? This action cannot be undone.')) return;
     try {
-        const response = await fetch(`api/reports/${id}`, { method: 'DELETE' });
+        const response = await fetch(`api/reports/${encodeURIComponent(id)}`, { method: 'DELETE' });
         if (response.ok) {
             refreshReports();
         } else {
@@ -3343,28 +3466,64 @@ async function generatePDF(id, e) {
     }
 
     try {
-        const response = await fetch(`api/generate-pdf/${id}`, { method: 'POST' });
-        const data = await response.json();
+        const response = await fetch(`/api/generate-pdf/${encodeURIComponent(id)}`, { method: 'POST' });
+        const data = await response.json().catch(() => ({}));
         
-        if (data.success && data.pdfUrl) {
+        const rawUrl = data && data.pdfUrl ? (data.pdfUrl.startsWith('/') ? data.pdfUrl : '/' + data.pdfUrl) : '';
+        const safePdfUrl = rawUrl ? _appSafeHttpUrl(rawUrl, true) : '';
+        if (response.ok && data.success && safePdfUrl) {
             // Open in new tab automatically
-            window.open(data.pdfUrl, '_blank');
+            let popupBlocked = false;
+            try {
+                const newWin = window.open(safePdfUrl, '_blank', 'noopener,noreferrer');
+                if (!newWin || newWin.closed || typeof newWin.closed === 'undefined') {
+                    popupBlocked = true;
+                }
+            } catch (_) {
+                popupBlocked = true;
+            }
             
             // Also trigger download as fallback
             const link = document.createElement('a');
-            link.href = data.pdfUrl;
+            link.href = safePdfUrl;
             link.download = data.filename || `report_${id}.pdf`;
             document.body.appendChild(link);
             link.click();
             document.body.removeChild(link);
+
+            if (popupBlocked && typeof showToast === 'function') {
+                showToast('📄 PDF डाउनलोड शुरू हो गया है। (PDF download started.)', 'info', 4000);
+            }
         } else {
-            const errMsg = data.message || data.error || 'Unknown error';
-            console.error('PDF generation failed:', errMsg);
+            let errMsg = data.message || data.error || data.details;
+            if (!errMsg) {
+                if (response.status === 401) {
+                    errMsg = 'सत्र समाप्त हो गया है। कृपया पुनः लॉगिन करें। (Session expired. Please log in again.)';
+                } else if (response.status === 403) {
+                    errMsg = 'सत्यापन टोकन अमान्य है। कृपया पृष्ठ रीफ़्रेश करें। (CSRF validation failed. Please refresh the page.)';
+                } else if (response.status === 404) {
+                    errMsg = 'रिपोर्ट डेटाबेस में नहीं मिली। (Report not found in database.)';
+                } else if (response.status === 429) {
+                    errMsg = 'सर्वर अन्य रिपोर्ट तैयार करने में व्यस्त है। कृपया 1 मिनट बाद पुनः प्रयास करें। (Server busy, please retry in 1 minute.)';
+                } else if (response.status) {
+                    errMsg = `HTTP ${response.status} — ${response.statusText || 'Server Error'}`;
+                } else {
+                    errMsg = 'सर्वर से संपर्क नहीं हो सका। कृपया नेटवर्क और सर्वर स्थिति जांचें। (Unable to reach server. Please check connection.)';
+                }
+            }
+            console.error('PDF generation failed:', errMsg, data);
+            if (typeof showToast === 'function') {
+                showToast('❌ Failed to generate PDF: ' + errMsg, 'error', 6000);
+            }
             alert('Failed to generate PDF: ' + errMsg);
         }
     } catch (err) {
         console.error('PDF generation error:', err);
-        alert('Error generating PDF: ' + (err.message || 'Network or server error. Check server logs.'));
+        const errTxt = err.message || 'Network or server error. Check server logs.';
+        if (typeof showToast === 'function') {
+            showToast('❌ Error generating PDF: ' + errTxt, 'error', 6000);
+        }
+        alert('Error generating PDF: ' + errTxt);
     } finally {
         if (btn) {
             btn.disabled = false;
@@ -3428,7 +3587,7 @@ async function deleteSelectedReports(scheme) {
     }
     
     try {
-        await Promise.all(ids.map(id => fetch(`api/reports/${id}`, { method: 'DELETE' })));
+        await Promise.all(ids.map(id => fetch(`api/reports/${encodeURIComponent(id)}`, { method: 'DELETE' })));
         refreshReports();
     } catch (e) {
         console.error('Bulk delete error:', e);
@@ -3447,55 +3606,59 @@ async function deleteSelectedReports(scheme) {
 function generateSchemeAnalyticsCsv(analytics, schemeName) {
     const csv = [];
     const monthStr = analytics.month ? `${getMonthName(analytics.month)} ${analytics.year}` : `${analytics.fromDate || ''} to ${analytics.toDate || ''}`;
-    csv.push([`"Madhya Pradesh State Civil Supplies Corporation (MPSCSC) - District Office Betul"`]);
-    csv.push([`"PDS Lifting Intelligence Report: ${(schemeName || analytics.scheme || '').toUpperCase()}"`]);
-    csv.push([`"Reporting Period: ${monthStr}"`]);
-    csv.push([`"Export Generated At: ${new Date().toLocaleString('en-IN')}"`]);
+    csv.push([_appCsvCell('Madhya Pradesh State Civil Supplies Corporation (MPSCSC) - District Office Betul')]);
+    csv.push([_appCsvCell(`PDS Lifting Intelligence Report: ${(schemeName || analytics.scheme || '').toUpperCase()}`)]);
+    csv.push([_appCsvCell(`Reporting Period: ${monthStr}`)]);
+    csv.push([_appCsvCell(`Export Generated At: ${new Date().toLocaleString('en-IN')}`)]);
     csv.push([]);
 
     const m = analytics.metrics || analytics.totals || {};
-    csv.push([`"=== OVERALL SUMMARY METRICS ==="`]);
-    csv.push([`"Metric"`, `"Value"`]);
+    csv.push([_appCsvCell('=== OVERALL SUMMARY METRICS ===')]);
+    csv.push([_appCsvCell('Metric'), _appCsvCell('Value')]);
     
     const dispPct = m.totalDispatchPct !== undefined ? m.totalDispatchPct : (m.dispatchPercentage || 0);
     const rcptPct = m.totalReceiptPct !== undefined ? m.totalReceiptPct : (m.receipt_percentage || 0);
-    csv.push([`"Total Dispatch %"`, `"${parseFloat(dispPct).toFixed(2)}%"`]);
-    csv.push([`"Total Receipt %"`, `"${parseFloat(rcptPct).toFixed(2)}%"`]);
-    csv.push([`"Pending Shops / Units"`, `"${m.totalShopsLeft || m.totalPendingShops || 0}"`]);
+    csv.push([_appCsvCell('Total Dispatch %'), _appCsvCell(`${parseFloat(dispPct).toFixed(2)}%`)]);
+    csv.push([_appCsvCell('Total Receipt %'), _appCsvCell(`${parseFloat(rcptPct).toFixed(2)}%`)]);
+    csv.push([_appCsvCell('Pending Shops / Units'), _appCsvCell(`${m.totalShopsLeft || m.totalPendingShops || 0}`)]);
     
     if (m.wheatAllotted !== undefined) {
-        csv.push([`"Wheat Allotted (Qt)"`, `"${m.wheatAllotted}"`]);
-        csv.push([`"Wheat Dispatched (Qt)"`, `"${m.wheatDispatched}"`]);
-        csv.push([`"Wheat Received (Qt)"`, `"${m.wheatReceived}"`]);
-        csv.push([`"Wheat Dispatch %"`, `"${parseFloat(m.wheatDispatchPct || 0).toFixed(2)}%"`]);
-        csv.push([`"Wheat Receipt %"`, `"${parseFloat(m.wheatReceiptPct || 0).toFixed(2)}%"`]);
+        csv.push([_appCsvCell('Wheat Allotted (Qt)'), _appCsvCell(m.wheatAllotted)]);
+        csv.push([_appCsvCell('Wheat Dispatched (Qt)'), _appCsvCell(m.wheatDispatched)]);
+        csv.push([_appCsvCell('Wheat Received (Qt)'), _appCsvCell(m.wheatReceived)]);
+        csv.push([_appCsvCell('Wheat Dispatch %'), _appCsvCell(`${parseFloat(m.wheatDispatchPct || 0).toFixed(2)}%`)]);
+        csv.push([_appCsvCell('Wheat Receipt %'), _appCsvCell(`${parseFloat(m.wheatReceiptPct || 0).toFixed(2)}%`)]);
     }
     if (m.riceAllotted !== undefined) {
-        csv.push([`"Rice Allotted (Qt)"`, `"${m.riceAllotted}"`]);
-        csv.push([`"Rice Dispatched (Qt)"`, `"${m.riceDispatched}"`]);
-        csv.push([`"Rice Received (Qt)"`, `"${m.riceReceived}"`]);
-        csv.push([`"Rice Dispatch %"`, `"${parseFloat(m.riceDispatchPct || 0).toFixed(2)}%"`]);
-        csv.push([`"Rice Receipt %"`, `"${parseFloat(m.riceReceiptPct || 0).toFixed(2)}%"`]);
+        csv.push([_appCsvCell('Rice Allotted (Qt)'), _appCsvCell(m.riceAllotted)]);
+        csv.push([_appCsvCell('Rice Dispatched (Qt)'), _appCsvCell(m.riceDispatched)]);
+        csv.push([_appCsvCell('Rice Received (Qt)'), _appCsvCell(m.riceReceived)]);
+        csv.push([_appCsvCell('Rice Dispatch %'), _appCsvCell(`${parseFloat(m.riceDispatchPct || 0).toFixed(2)}%`)]);
+        csv.push([_appCsvCell('Rice Receipt %'), _appCsvCell(`${parseFloat(m.riceReceiptPct || 0).toFixed(2)}%`)]);
     }
     if (m.fsaltAllotted !== undefined) {
-        csv.push([`"Fortified Salt Allotted (Qt)"`, `"${m.fsaltAllotted}"`]);
-        csv.push([`"Fortified Salt Dispatched (Qt)"`, `"${m.fsaltDispatched}"`]);
-        csv.push([`"Fortified Salt Received (Qt)"`, `"${m.fsaltReceived}"`]);
-        csv.push([`"Fortified Salt Dispatch %"`, `"${parseFloat(m.fsaltDispatchPct || 0).toFixed(2)}%"`]);
-        csv.push([`"Fortified Salt Receipt %"`, `"${parseFloat(m.fsaltReceiptPct || 0).toFixed(2)}%"`]);
+        csv.push([_appCsvCell('Fortified Salt Allotted (Qt)'), _appCsvCell(m.fsaltAllotted)]);
+        csv.push([_appCsvCell('Fortified Salt Dispatched (Qt)'), _appCsvCell(m.fsaltDispatched)]);
+        csv.push([_appCsvCell('Fortified Salt Received (Qt)'), _appCsvCell(m.fsaltReceived)]);
+        csv.push([_appCsvCell('Fortified Salt Dispatch %'), _appCsvCell(`${parseFloat(m.fsaltDispatchPct || 0).toFixed(2)}%`)]);
+        csv.push([_appCsvCell('Fortified Salt Receipt %'), _appCsvCell(`${parseFloat(m.fsaltReceiptPct || 0).toFixed(2)}%`)]);
     }
     if (m.sugarAllotted !== undefined) {
-        csv.push([`"Sugar Allotted (Qt)"`, `"${m.sugarAllotted}"`]);
-        csv.push([`"Sugar Dispatched (Qt)"`, `"${m.sugarDispatched}"`]);
-        csv.push([`"Sugar Received (Qt)"`, `"${m.sugarReceived}"`]);
-        csv.push([`"Sugar Dispatch %"`, `"${parseFloat(m.sugarDispatchPct || 0).toFixed(2)}%"`]);
+        csv.push([_appCsvCell('Sugar Allotted (Qt)'), _appCsvCell(m.sugarAllotted)]);
+        csv.push([_appCsvCell('Sugar Dispatched (Qt)'), _appCsvCell(m.sugarDispatched)]);
+        csv.push([_appCsvCell('Sugar Received (Qt)'), _appCsvCell(m.sugarReceived)]);
+        csv.push([_appCsvCell('Sugar Dispatch %'), _appCsvCell(`${parseFloat(m.sugarDispatchPct || 0).toFixed(2)}%`)]);
     }
     csv.push([]);
 
     const sectors = analytics.allSectors || analytics.matrix || analytics.sectors;
     if (Array.isArray(sectors) && sectors.length > 0) {
-        csv.push([`"=== SECTOR-WISE PERFORMANCE MATRIX ==="`]);
-        csv.push([`"S.No"`, `"Sector Name"`, `"Transporter"`, `"Allotted (Qt)"`, `"Dispatched (Qt)"`, `"Received (Qt)"`, `"Dispatch %"`, `"Receiving %"`, `"Balance (Qt)"`]);
+        csv.push([_appCsvCell('=== SECTOR-WISE PERFORMANCE MATRIX ===')]);
+        csv.push([
+            _appCsvCell('S.No'), _appCsvCell('Sector Name'), _appCsvCell('Transporter'),
+            _appCsvCell('Allotted (Qt)'), _appCsvCell('Dispatched (Qt)'), _appCsvCell('Received (Qt)'),
+            _appCsvCell('Dispatch %'), _appCsvCell('Receiving %'), _appCsvCell('Balance (Qt)')
+        ]);
         sectors.forEach((s, idx) => {
             const allot = parseFloat(s.totalAllotted || s.allotted || 0);
             const disp = parseFloat(s.totalDispatched || s.dispatched || s.dispatch || 0);
@@ -3504,15 +3667,15 @@ function generateSchemeAnalyticsCsv(analytics, schemeName) {
             const rPct = s.receivingPercentage !== undefined ? parseFloat(s.receivingPercentage) : (allot > 0 ? (rec / allot) * 100 : 0);
             const bal = s.balance !== undefined ? parseFloat(s.balance) : (allot > disp ? allot - disp : 0);
             csv.push([
-                `"${idx + 1}"`,
-                `"${(s.name || s.sectorName || '').replace(/"/g, '""')}"`,
-                `"${(s.transporter || '-').replace(/"/g, '""')}"`,
-                `"${allot.toFixed(2)}"`,
-                `"${disp.toFixed(2)}"`,
-                `"${rec.toFixed(2)}"`,
-                `"${dPct.toFixed(2)}%"`,
-                `"${rPct.toFixed(2)}%"`,
-                `"${bal.toFixed(2)}"`
+                _appCsvCell(idx + 1),
+                _appCsvCell(s.name || s.sectorName || ''),
+                _appCsvCell(s.transporter || '-'),
+                _appCsvCell(allot.toFixed(2)),
+                _appCsvCell(disp.toFixed(2)),
+                _appCsvCell(rec.toFixed(2)),
+                _appCsvCell(`${dPct.toFixed(2)}%`),
+                _appCsvCell(`${rPct.toFixed(2)}%`),
+                _appCsvCell(bal.toFixed(2))
             ]);
         });
     }
@@ -3558,8 +3721,7 @@ function exportTableToExcel(target, filename) {
         const rowData = [];
         cols.forEach(col => {
             let text = col.innerText.replace(/(\r\n|\n|\r)/gm, ' ').replace(/\s+/g, ' ').trim();
-            text = text.replace(/"/g, '""');
-            rowData.push(`"${text}"`);
+            rowData.push(_appCsvCell(text));
         });
         if (rowData.length > 0) csv.push(rowData.join(','));
     });
@@ -3664,7 +3826,7 @@ async function exportDashboard(type, elementId, filenamePrefix) {
             try {
                 const blob = pdf.output('blob');
                 const url = URL.createObjectURL(blob);
-                window.open(url, '_blank');
+                window.open(url, '_blank', 'noopener,noreferrer');
             } catch (e) {
                 console.warn('Auto-open blocked or failed:', e);
             }
@@ -3895,9 +4057,11 @@ function showToast(message, type = 'success', duration = 5000) {
     toast.style.cssText = `background:${bg}; color:#ffffff; padding:14px 20px; border-radius:12px; font-size:13px; font-weight:600; font-family:var(--font-family, sans-serif); box-shadow:0 10px 30px rgba(0,0,0,0.3); display:flex; align-items:center; justify-content:space-between; gap:12px; pointer-events:auto; animation:slideInToast 0.3s cubic-bezier(0.16, 1, 0.3, 1);`;
     
     toast.innerHTML = `
-        <div style="display:flex; align-items:center; gap:8px;">${message}</div>
-        <button onclick="this.parentElement.remove()" style="background:none; border:none; color:white; font-size:16px; cursor:pointer; opacity:0.8; padding:0; margin-left:8px;">&times;</button>
+        <div style="display:flex; align-items:center; gap:8px;">${escapeHtml(String(message || ''))}</div>
+        <button type="button" style="background:none; border:none; color:white; font-size:16px; cursor:pointer; opacity:0.8; padding:0; margin-left:8px;">&times;</button>
     `;
+    const closeToastBtn = toast.querySelector('button');
+    if (closeToastBtn) closeToastBtn.addEventListener('click', () => toast.remove());
 
     if (!document.getElementById('toastStyle')) {
         const style = document.createElement('style');
@@ -3954,7 +4118,7 @@ async function submitEmailReport() {
             const successText = `Mail sending task completed! Report delivered to ${emailTo}`;
             if (statusMsg) {
                 statusMsg.style.color = '#166534';
-                statusMsg.innerHTML = `✅ ${successText}`;
+                statusMsg.textContent = `✅ ${successText}`;
             }
             showToast(`📧 ${successText}`, 'success', 6000);
             setTimeout(() => closeEmailModal(), 2500);
@@ -3964,7 +4128,7 @@ async function submitEmailReport() {
     } catch (err) {
         if (statusMsg) {
             statusMsg.style.color = '#991b1b';
-            statusMsg.innerHTML = `❌ Failed: ${err.message}`;
+            statusMsg.textContent = `❌ Failed: ${err.message}`;
         }
         showToast(`❌ Mail Task Failed: ${err.message}`, 'error', 6000);
         if (btn) { btn.disabled = false; btn.textContent = 'Send Email'; }
@@ -4000,7 +4164,7 @@ async function initBalanceReportControls(reportId, scheme) {
     }
 
     try {
-        const filterRes = await fetch(`/api/reports/${reportId}/balances/filters`);
+        const filterRes = await fetch(`/api/reports/${encodeURIComponent(reportId)}/balances/filters`);
         const filters = await filterRes.json();
         window.currentReportFiltersData = filters;
         
@@ -4035,13 +4199,13 @@ function onBalanceReportTypeChange(scheme, type) {
         labelEl.innerText = 'परिवहनकर्ता चुनें (Select Transporter):';
         
         const list = window.currentReportFiltersData.transporters || [];
-        valueSelect.innerHTML = list.map(t => `<option value="${t}">${t}</option>`).join('');
+        valueSelect.innerHTML = list.map(t => `<option value="${escapeHtml(t)}">${escapeHtml(t)}</option>`).join('');
     } else if (type === 'individual_depot') {
         valueContainer.style.display = 'block';
         labelEl.innerText = 'प्रदाय केंद्र चुनें (Select Issue Center):';
         
         const list = window.currentReportFiltersData.depots || [];
-        valueSelect.innerHTML = list.map(d => `<option value="${d}">${d}</option>`).join('');
+        valueSelect.innerHTML = list.map(d => `<option value="${escapeHtml(d)}">${escapeHtml(d)}</option>`).join('');
     } else {
         valueContainer.style.display = 'none';
         valueSelect.innerHTML = '';
@@ -4067,7 +4231,7 @@ async function downloadBalanceReport(format, buttonEl, scheme) {
     
     try {
         const queryParams = new URLSearchParams({ type, value }).toString();
-        const url = `/api/reports/${reportId}/balances/${format}?${queryParams}`;
+        const url = `/api/reports/${encodeURIComponent(reportId)}/balances/${encodeURIComponent(format)}?${queryParams}`;
         
         const link = document.createElement('a');
         link.href = url;
@@ -4111,7 +4275,7 @@ async function downloadBalanceReportImage(scheme) {
         if (!hasContent) {
             // Automatically fetch the HTML and render into iframe (and show preview)
             const queryParams = new URLSearchParams({ type, value }).toString();
-            const url = `/api/reports/${reportId}/balances/html?${queryParams}`;
+            const url = `/api/reports/${encodeURIComponent(reportId)}/balances/html?${queryParams}`;
             const res = await fetch(url);
             if (!res.ok) throw new Error('Failed to load balance report HTML');
             const htmlContent = await res.text();
@@ -4185,7 +4349,7 @@ async function openMessengerModal(scheme) {
     
     try {
         const queryParams = new URLSearchParams({ type, value }).toString();
-        const response = await fetch(`/api/reports/${reportId}/balances/defaulters?${queryParams}`);
+        const response = await fetch(`/api/reports/${encodeURIComponent(reportId)}/balances/defaulters?${queryParams}`);
         if (!response.ok) {
             const errData = await response.json().catch(() => ({}));
             throw new Error(errData.error || `HTTP ${response.status}`);
@@ -4311,7 +4475,7 @@ async function viewBalanceReport(buttonEl, scheme) {
 
     try {
         const queryParams = new URLSearchParams({ type, value }).toString();
-        const url = `/api/reports/${reportId}/balances/html?${queryParams}`;
+        const url = `/api/reports/${encodeURIComponent(reportId)}/balances/html?${queryParams}`;
 
         const res = await fetch(url);
         if (!res.ok) throw new Error('Failed to load preview');
@@ -4503,7 +4667,7 @@ async function loadPendingSummary(reportId) {
         if (filterTransporter) params.set('filterTransporter', filterTransporter);
         if (filterIssueCenter) params.set('filterIssueCenter', filterIssueCenter);
 
-        const res = await fetch(`/api/reports/${reportId}/balances/pending-summary?${params}`);
+        const res = await fetch(`/api/reports/${encodeURIComponent(reportId)}/balances/pending-summary?${params}`);
         if (!res.ok) throw new Error(`HTTP ${res.status}`);
         const data = await res.json();
 
@@ -4529,7 +4693,7 @@ async function loadPendingSummary(reportId) {
         console.error('Pending summary load error:', err);
         document.getElementById('pendingAnalyticsLoader').style.display = 'none';
         document.getElementById('pendingAnalyticsEmpty').style.display = 'block';
-        document.getElementById('pendingAnalyticsEmpty').innerHTML = `<span style="font-size:24px;">⚠️</span><br><span style="font-size:13px;color:var(--error);">Failed to load: ${err.message}</span>`;
+        document.getElementById('pendingAnalyticsEmpty').innerHTML = `<span style="font-size:24px;">⚠️</span><br><span style="font-size:13px;color:var(--error);">Failed to load: ${escapeHtml(err.message)}</span>`;
     }
 }
 
@@ -4577,7 +4741,7 @@ function renderPendingSummaryTable(data) {
  */
 async function loadPendingSummaryPreview(reportId, params) {
     try {
-        const res = await fetch(`/api/reports/${reportId}/balances/pending-summary/html?${params}`);
+        const res = await fetch(`/api/reports/${encodeURIComponent(reportId)}/balances/pending-summary/html?${params}`);
         if (!res.ok) return;
         const html = await res.text();
         const iframe = document.getElementById('pendingSummaryPreviewIframe');
@@ -4614,7 +4778,7 @@ async function exportPendingSummary(format, buttonEl) {
         if (filterIssueCenter) params.set('filterIssueCenter', filterIssueCenter);
 
         const link = document.createElement('a');
-        link.href = `/api/reports/${reportId}/balances/pending-summary/${format}?${params}`;
+        link.href = `/api/reports/${encodeURIComponent(reportId)}/balances/pending-summary/${encodeURIComponent(format)}?${params}`;
         link.download = '';
         document.body.appendChild(link);
         link.click();
@@ -4653,7 +4817,7 @@ async function exportPendingSummaryImage() {
             if (filterTransporter) params.set('filterTransporter', filterTransporter);
             if (filterIssueCenter) params.set('filterIssueCenter', filterIssueCenter);
 
-            const res = await fetch(`/api/reports/${reportId}/balances/pending-summary/html?${params}`);
+            const res = await fetch(`/api/reports/${encodeURIComponent(reportId)}/balances/pending-summary/html?${params}`);
             if (!res.ok) throw new Error('Failed to load pending summary HTML');
             const html = await res.text();
 
@@ -4932,7 +5096,7 @@ async function exportFullDashboard(format) {
         progWrap.style.display = 'none';
         body.innerHTML = `<div class="export-preview-placeholder" style="color:var(--error);">
             <div style="font-size:32px;">⚠️</div>
-            <p>Failed to generate export: ${e.message}</p>
+            <p>Failed to generate export: ${escapeHtml(e.message)}</p>
         </div>`;
     }
 }
@@ -5271,7 +5435,13 @@ function showImagePreview(dataUrl) {
     const footer = document.getElementById('exportPreviewFooter');
     const btn = document.getElementById('exportDownloadBtn');
     
-    body.innerHTML = `<img src="${dataUrl}" alt="Dashboard Preview" />`;
+    body.innerHTML = '';
+    if (typeof dataUrl === 'string' && /^data:image\/(?:png|jpeg|jpg|webp|gif);base64,/i.test(dataUrl)) {
+        const img = document.createElement('img');
+        img.src = dataUrl;
+        img.alt = 'Dashboard Preview';
+        body.appendChild(img);
+    }
     btn.disabled = false;
     
     footer.style.display = 'flex';
@@ -5344,10 +5514,10 @@ function showAdvancedAnalyticsModal(reportId) {
                     <button onclick="downloadAdvAnalyticsImage()" class="btn btn-sm" style="background:#2563eb; color:#ffffff; border:none; padding:8px 14px; border-radius:6px; font-size:12px; font-weight:700; cursor:pointer; display:flex; align-items:center; gap:5px;">
                         🖼️ Image सेव करें (Export Image)
                     </button>
-                    <button onclick="downloadAdvAnalytics('${reportId}', 'pdf')" class="btn btn-sm" style="background:#4338ca; color:#ffffff; border:none; padding:8px 14px; border-radius:6px; font-size:12px; font-weight:700; cursor:pointer; display:flex; align-items:center; gap:5px;">
+                    <button data-app-action="download-adv" data-id="${escapeHtml(reportId)}" data-format="pdf" class="btn btn-sm" style="background:#4338ca; color:#ffffff; border:none; padding:8px 14px; border-radius:6px; font-size:12px; font-weight:700; cursor:pointer; display:flex; align-items:center; gap:5px;">
                         📄 PDF डाउनलोड (.pdf)
                     </button>
-                    <button onclick="downloadAdvAnalytics('${reportId}', 'excel')" class="btn btn-sm" style="background:#15803d; color:#ffffff; border:none; padding:8px 14px; border-radius:6px; font-size:12px; font-weight:700; cursor:pointer; display:flex; align-items:center; gap:5px;">
+                    <button data-app-action="download-adv" data-id="${escapeHtml(reportId)}" data-format="excel" class="btn btn-sm" style="background:#15803d; color:#ffffff; border:none; padding:8px 14px; border-radius:6px; font-size:12px; font-weight:700; cursor:pointer; display:flex; align-items:center; gap:5px;">
                         📊 Excel डाउनलोड (.xlsx)
                     </button>
                     <button onclick="closeAdvAnalyticsModal()" style="background:rgba(255,255,255,0.18); color:#ffffff; border:none; padding:8px 14px; border-radius:6px; font-size:13px; font-weight:700; cursor:pointer; margin-left:6px;">
@@ -5358,7 +5528,7 @@ function showAdvancedAnalyticsModal(reportId) {
 
             <!-- Report Content Iframe -->
             <div style="flex:1; width:100%; background:#334155; position:relative; overflow:hidden;">
-                <iframe id="advAnalyticsPreviewIframe" src="/api/reports/${reportId}/advanced-analytics/html" onload="setTimeout(() => setAdvPreviewZoom('fit'), 250)" style="width:100%; height:100%; border:none; background:#334155;"></iframe>
+                <iframe id="advAnalyticsPreviewIframe" src="/api/reports/${encodeURIComponent(reportId)}/advanced-analytics/html" onload="setTimeout(() => setAdvPreviewZoom('fit'), 250)" style="width:100%; height:100%; border:none; background:#334155;"></iframe>
             </div>
         </div>
     `;
@@ -5413,12 +5583,13 @@ function closeAdvAnalyticsModal() {
 }
 
 function downloadAdvAnalytics(reportId, type) {
+    const safeId = encodeURIComponent(reportId);
     if (type === 'excel') {
         showToast('📊 Generating Enterprise Advanced Analytics Excel...', 'info', 4000);
-        window.location.href = `/api/reports/${reportId}/advanced-analytics/excel`;
+        window.location.href = `/api/reports/${safeId}/advanced-analytics/excel`;
     } else if (type === 'pdf') {
         showToast('📄 Generating Executive Analytics PDF Report...', 'info', 5000);
-        window.location.href = `/api/reports/${reportId}/advanced-analytics/pdf`;
+        window.location.href = `/api/reports/${safeId}/advanced-analytics/pdf`;
     }
 }
 
@@ -5820,7 +5991,7 @@ function buildStockAdvancedReportHTML(data, historySnapshots = []) {
             const badgeColor = delta > 0 ? '#86efac' : delta < 0 ? '#fca5a5' : '#cbd5e1';
             const badgeBg = delta > 0 ? 'rgba(34,197,94,0.25)' : delta < 0 ? 'rgba(239,68,68,0.25)' : 'rgba(255,255,255,0.12)';
             const badgeBorder = delta > 0 ? 'rgba(34,197,94,0.45)' : delta < 0 ? 'rgba(239,68,68,0.45)' : 'rgba(255,255,255,0.25)';
-            trendBadgeHtml = `<span style="font-size:11px;font-weight:700;color:${badgeColor};background:${badgeBg};border:1px solid ${badgeBorder};padding:2px 7px;border-radius:4px;display:inline-flex;align-items:center;gap:3px;" title="Trend vs prior snapshot (${priorSnapshot.snapshotDate}: ${priorScore}/100)">${arrow} ${deltaSign}</span>`;
+            trendBadgeHtml = `<span style="font-size:11px;font-weight:700;color:${badgeColor};background:${badgeBg};border:1px solid ${badgeBorder};padding:2px 7px;border-radius:4px;display:inline-flex;align-items:center;gap:3px;" title="Trend vs prior snapshot (${escapeHtml(priorSnapshot.snapshotDate)}: ${priorScore}/100)">${arrow} ${deltaSign}</span>`;
         }
     }
 
@@ -6002,12 +6173,12 @@ function buildStockAdvancedReportHTML(data, historySnapshots = []) {
                 </div>
                 <div class="kpi-card" style="--kpi-accent:#f59e0b;--kpi-color:#d97706;">
                     <div class="kpi-label">🏆 Highest Buffer IC</div>
-                    <div class="kpi-value" style="font-size:16px;">${maxIC.name}</div>
+                    <div class="kpi-value" style="font-size:16px;">${escapeHtml(maxIC.name)}</div>
                     <div class="kpi-sub">${fmtQ(maxIC.total)} — ${districtTotal > 0 ? (maxIC.total / districtTotal * 100).toFixed(1) : 0}% share</div>
                 </div>
                 <div class="kpi-card" style="--kpi-accent:#6366f1;--kpi-color:#4f46e5;">
                     <div class="kpi-label">📉 Lowest Buffer IC</div>
-                    <div class="kpi-value" style="font-size:16px;">${minIC.name}</div>
+                    <div class="kpi-value" style="font-size:16px;">${escapeHtml(minIC.name)}</div>
                     <div class="kpi-sub">${fmtQ(minIC.total)} — ${districtTotal > 0 ? (minIC.total / districtTotal * 100).toFixed(1) : 0}% share</div>
                 </div>
                 <div class="kpi-card" style="--kpi-accent:${(negativeItems.length + lowBufferICs.length) > 0 ? '#dc2626' : '#059669'};--kpi-color:${(negativeItems.length + lowBufferICs.length) > 0 ? '#dc2626' : '#059669'};">
@@ -6040,7 +6211,7 @@ function buildStockAdvancedReportHTML(data, historySnapshots = []) {
         const statusColor = ic.total < avgStock * LOW_BUFFER_THRESHOLD_PCT ? '#dc2626' : ic.total > avgStock * HIGH_BUFFER_THRESHOLD_PCT ? '#059669' : '#2563eb';
         return `
         <div class="ic-bar-row">
-            <div class="ic-bar-label">${['🥇','🥈','🥉'][i] || '#'+(i+1)} ${ic.name}</div>
+            <div class="ic-bar-label">${['🥇','🥈','🥉'][i] || '#'+(i+1)} ${escapeHtml(ic.name)}</div>
             <div class="ic-bar-track">
                 <div class="ic-bar-fill" style="width:${barPct}%;background:${barColor};">${fmtQ(ic.total)}</div>
             </div>
@@ -6119,7 +6290,7 @@ function buildStockAdvancedReportHTML(data, historySnapshots = []) {
                 : '—';
             return `<td class="${cls}">${disp}</td>`;
         }).join('');
-        return `<tr><td style="font-weight:700;">${ic.name}</td>${cells}<td style="font-weight:800;color:#0b2545;">${fmtQ(ic.total)}</td></tr>`;
+        return `<tr><td style="font-weight:700;">${escapeHtml(ic.name)}</td>${cells}<td style="font-weight:800;color:#0b2545;">${fmtQ(ic.total)}</td></tr>`;
     }).join('');
 
     const totalCells = commodityHeaders.map(h => {
@@ -6158,7 +6329,7 @@ function buildStockAdvancedReportHTML(data, historySnapshots = []) {
                         <table class="commodity-matrix">
                             <thead><tr>
                                 <th>Issue Center</th>
-                                ${shortCols.map(c => `<th>${c} (Qt)</th>`).join('')}
+                                ${shortCols.map(c => `<th>${escapeHtml(c)} (Qt)</th>`).join('')}
                                 <th style="background:#c9a227;color:#0b2545;">IC Total (Qt)</th>
                             </tr></thead>
                             <tbody>
@@ -6187,7 +6358,7 @@ function buildStockAdvancedReportHTML(data, historySnapshots = []) {
                         <div class="donut-legend">${donutLegendRows}</div>
                         <div style="margin-top:16px;padding-top:14px;border-top:1px solid #e2e8f0;">
                             <div style="font-size:10px;font-weight:700;color:#64748b;text-transform:uppercase;margin-bottom:8px;">Dominant Commodity</div>
-                            <div style="font-size:14px;font-weight:800;color:#0b2545;">${topCommodity}</div>
+                            <div style="font-size:14px;font-weight:800;color:#0b2545;">${escapeHtml(topCommodity)}</div>
                             <div style="font-size:12px;color:#d97706;font-weight:700;margin-top:2px;">${topCommodityPct}% of district stock (${fmtQ(commodityTotals[topCommodity] || 0)})</div>
                         </div>
                     </div>
@@ -6206,12 +6377,12 @@ function buildStockAdvancedReportHTML(data, historySnapshots = []) {
     }
 
     negativeItems.forEach(ni => {
-        alertsHtml += `<div class="alert-card alert-critical"><div class="alert-title" style="color:#dc2626;">🔴 Critical: Negative Stock — ${ni.center}</div><div class="alert-body"><strong>${ni.commodity}</strong>: <strong style="color:#dc2626;">${fmtQ(ni.val)}</strong>. Immediate replenishment or stock audit is required. Verify records for data entry errors.</div></div>`;
+        alertsHtml += `<div class="alert-card alert-critical"><div class="alert-title" style="color:#dc2626;">🔴 Critical: Negative Stock — ${escapeHtml(ni.center)}</div><div class="alert-body"><strong>${escapeHtml(ni.commodity)}</strong>: <strong style="color:#dc2626;">${fmtQ(ni.val)}</strong>. Immediate replenishment or stock audit is required. Verify records for data entry errors.</div></div>`;
     });
 
     lowBufferICs.forEach(ic => {
         const pct = districtTotal > 0 ? (ic.total / districtTotal * 100).toFixed(1) : '0';
-        alertsHtml += `<div class="alert-card alert-warning"><div class="alert-title" style="color:#d97706;">🟡 Low Buffer Warning — ${ic.name}</div><div class="alert-body">Holds only <strong>${fmtQ(ic.total)}</strong> (${pct}% district share) — below 50% of district average (${fmtQ(avgStock)}). Consider restocking priority dispatch.</div></div>`;
+        alertsHtml += `<div class="alert-card alert-warning"><div class="alert-title" style="color:#d97706;">🟡 Low Buffer Warning — ${escapeHtml(ic.name)}</div><div class="alert-body">Holds only <strong>${fmtQ(ic.total)}</strong> (${pct}% district share) — below 50% of district average (${fmtQ(avgStock)}). Consider restocking priority dispatch.</div></div>`;
     });
 
     if (parseFloat(topHalfPct) > 75) {
@@ -6220,7 +6391,7 @@ function buildStockAdvancedReportHTML(data, historySnapshots = []) {
 
     if (maxIC.total && districtTotal > 0) {
         const maxShare = (maxIC.total / districtTotal * 100).toFixed(1);
-        alertsHtml += `<div class="alert-card alert-ok"><div class="alert-title" style="color:#059669;">🟢 Strongest Buffer IC</div><div class="alert-body"><strong>${maxIC.name}</strong> holds the district's highest reserve at <strong>${fmtQ(maxIC.total)}</strong> (${maxShare}% share). This provides strong food security buffer.</div></div>`;
+        alertsHtml += `<div class="alert-card alert-ok"><div class="alert-title" style="color:#059669;">🟢 Strongest Buffer IC</div><div class="alert-body"><strong>${escapeHtml(maxIC.name)}</strong> holds the district's highest reserve at <strong>${fmtQ(maxIC.total)}</strong> (${maxShare}% share). This provides strong food security buffer.</div></div>`;
     }
 
     // Wheat Pool Intelligence (Aged vs Fresh Breakdown)
@@ -6253,10 +6424,11 @@ function buildStockAdvancedReportHTML(data, historySnapshots = []) {
 
     if (parseFloat(totalWheatPct) > 0) {
         let wheatMsg = '';
+        const safeFreshYear = escapeHtml(freshYearLabel);
         if (agedWheatQt > 0.001) {
-            wheatMsg = `Wheat pool is ${totalWheatPct}% of district stock (${fmtQ(totalWheatQt)}), but only ${fmtQ(agedWheatQt)} — ${agedPctOfWheatPool}% of the pool, ${agedPctOfDistrict}% of district total — is aged pre-${freshYearLabel} procurement. Prioritize this portion for offloading; the remaining ${fmtQ(freshWheatQt)} is current-season stock.`;
+            wheatMsg = `Wheat pool is ${totalWheatPct}% of district stock (${fmtQ(totalWheatQt)}), but only ${fmtQ(agedWheatQt)} — ${agedPctOfWheatPool}% of the pool, ${agedPctOfDistrict}% of district total — is aged pre-${safeFreshYear} procurement. Prioritize this portion for offloading; the remaining ${fmtQ(freshWheatQt)} is current-season stock.`;
         } else {
-            wheatMsg = `Wheat constitutes ${totalWheatPct}% of total district stock (${fmtQ(totalWheatQt)}), all of which is fresh current-season (${freshYearLabel}) stock with no aged procurement backlog.`;
+            wheatMsg = `Wheat constitutes ${totalWheatPct}% of total district stock (${fmtQ(totalWheatQt)}), all of which is fresh current-season (${safeFreshYear}) stock with no aged procurement backlog.`;
         }
         alertsHtml += `<div class="alert-card alert-info"><div class="alert-title" style="color:#2563eb;">🌾 Wheat Pool Intelligence</div><div class="alert-body">${wheatMsg}</div></div>`;
     }
@@ -6285,7 +6457,7 @@ function buildStockAdvancedReportHTML(data, historySnapshots = []) {
                         return `<div class="ranking-row">
                             <span style="font-size:16px;">${medals[i] || '#'+(i+1)}</span>
                             <div style="flex:1;">
-                                <div style="font-size:12px;font-weight:700;color:#1e293b;">${ic.name}</div>
+                                <div style="font-size:12px;font-weight:700;color:#1e293b;">${escapeHtml(ic.name)}</div>
                                 <div style="height:4px;background:#f1f5f9;border-radius:2px;margin-top:4px;overflow:hidden;"><div style="height:100%;width:${barW}%;background:${c};border-radius:2px;"></div></div>
                             </div>
                             <div style="text-align:right;">
@@ -6307,7 +6479,7 @@ function buildStockAdvancedReportHTML(data, historySnapshots = []) {
     if (negativeItems.length > 0) {
         priorities.push({
             title: 'Immediate: Resolve Negative Stock Positions',
-            body: `${negativeItems.length} commodity-IC combination(s) show negative stock. Conduct physical verification at ${[...new Set(negativeItems.map(n => n.center))].join(', ')} and initiate emergency replenishment if confirmed.`,
+            body: `${negativeItems.length} commodity-IC combination(s) show negative stock. Conduct physical verification at ${[...new Set(negativeItems.map(n => escapeHtml(n.center)))].join(', ')} and initiate emergency replenishment if confirmed.`,
             color: '#dc2626'
         });
     }
@@ -6319,7 +6491,7 @@ function buildStockAdvancedReportHTML(data, historySnapshots = []) {
             return {
                 name: ic.name,
                 neededQt: neededQt,
-                formatted: `${ic.name}: +${fmtQ(neededQt)}`
+                formatted: `${escapeHtml(ic.name)}: +${fmtQ(neededQt)}`
             };
         });
         const totalNeededQt = icReplenishmentDetails.reduce((sum, item) => sum + item.neededQt, 0);
@@ -6341,7 +6513,7 @@ function buildStockAdvancedReportHTML(data, historySnapshots = []) {
     if (priorities.length < 3 && agedWheatQt > 0.001) {
         priorities.push({
             title: 'Priority: Expedite Offloading of Aged Wheat',
-            body: `Aged pre-${freshYearLabel} wheat stock stands at ${fmtQ(agedWheatQt)} (${agedPctOfWheatPool}% of wheat pool, ${agedPctOfDistrict}% of district stock). Prioritize offloading and FIFO dispatch to avoid shelf-life degradation.`,
+            body: `Aged pre-${escapeHtml(freshYearLabel)} wheat stock stands at ${fmtQ(agedWheatQt)} (${agedPctOfWheatPool}% of wheat pool, ${agedPctOfDistrict}% of district stock). Prioritize offloading and FIFO dispatch to avoid shelf-life degradation.`,
             color: '#f26b2b'
         });
     } else if (priorities.length < 3 && parseFloat(totalWheatPct) > 60) {
@@ -6453,26 +6625,26 @@ async function downloadStockAdvReport(type) {
 
         // Sheet 1: IC Summary
         let csv1 = '\uFEFF'; // BOM
-        csv1 += ['IC Name','Total Stock (Qt)','% District Share','Status'].join(',') + '\n';
+        csv1 += ['IC Name','Total Stock (Qt)','% District Share','Status'].map(_appCsvCell).join(',') + '\n';
         const districtTotal = icData.reduce((s, ic) => s + ic.total, 0);
         const avgStock = icData.length ? districtTotal / icData.length : 0;
         icData.slice().sort((a, b) => b.total - a.total).forEach(ic => {
             const share = districtTotal > 0 ? (ic.total / districtTotal * 100).toFixed(2) : '0';
             const status = ic.total < avgStock * 0.5 ? 'LOW BUFFER' : ic.total > avgStock * 1.3 ? 'HIGH BUFFER' : 'NORMAL';
-            csv1 += ['"' + ic.name + '"', ic.total.toFixed(2), share + '%', '"' + status + '"'].join(',') + '\n';
+            csv1 += [_appCsvCell(ic.name), _appCsvCell(ic.total.toFixed(2)), _appCsvCell(share + '%'), _appCsvCell(status)].join(',') + '\n';
         });
-        csv1 += ['"DISTRICT TOTAL"', districtTotal.toFixed(2), '100.00%', '"—"'].join(',') + '\n';
+        csv1 += [_appCsvCell('DISTRICT TOTAL'), _appCsvCell(districtTotal.toFixed(2)), _appCsvCell('100.00%'), _appCsvCell('—')].join(',') + '\n';
 
         // Sheet 2: Commodity Matrix
         let csv2 = '\uFEFF';
-        csv2 += ['IC Name', ...commodityHeaders, 'IC Total'].join(',') + '\n';
+        csv2 += ['IC Name', ...commodityHeaders, 'IC Total'].map(_appCsvCell).join(',') + '\n';
         icData.forEach(ic => {
-            const vals = commodityHeaders.map(h => (ic.commodities[h] || 0).toFixed(2));
-            csv2 += ['"' + ic.name + '"', ...vals, ic.total.toFixed(2)].join(',') + '\n';
+            const vals = commodityHeaders.map(h => _appCsvCell((ic.commodities[h] || 0).toFixed(2)));
+            csv2 += [_appCsvCell(ic.name), ...vals, _appCsvCell(ic.total.toFixed(2))].join(',') + '\n';
         });
         // Totals row
-        const commTotals = commodityHeaders.map(h => icData.reduce((s, ic) => s + (ic.commodities[h] || 0), 0).toFixed(2));
-        csv2 += ['"TOTAL"', ...commTotals, districtTotal.toFixed(2)].join(',') + '\n';
+        const commTotals = commodityHeaders.map(h => _appCsvCell(icData.reduce((s, ic) => s + (ic.commodities[h] || 0), 0).toFixed(2)));
+        csv2 += [_appCsvCell('TOTAL'), ...commTotals, _appCsvCell(districtTotal.toFixed(2))].join(',') + '\n';
 
         const date = new Date().toISOString().slice(0, 10);
 
@@ -6578,7 +6750,7 @@ async function downloadStockAdvReport(type) {
             }
 
             pdf.save(`Stock_Advanced_Analytics_${date}.pdf`);
-            try { window.open(URL.createObjectURL(pdf.output('blob')), '_blank'); } catch(e) {}
+            try { window.open(URL.createObjectURL(pdf.output('blob')), '_blank', 'noopener,noreferrer'); } catch(e) {}
             if (typeof showToast === 'function') showToast('✅ PDF exported!', 'success', 3000);
         }
     } catch (err) {
@@ -6621,8 +6793,8 @@ function openManualCaptchaModal(imageBase64, requestId, message) {
     }
 
     window.currentCaptchaRequestId = requestId;
-    if (imgEl) {
-        imgEl.src = imageBase64;
+    if (imgEl && typeof imageBase64 === 'string' && /^data:image\/(?:png|jpeg|jpg|webp|gif);base64,/i.test(imageBase64.trim())) {
+        imgEl.src = imageBase64.trim();
         imgEl.setAttribute('data-raw', imageBase64);
     }
     modal.style.display = 'flex';
@@ -6759,8 +6931,8 @@ async function refreshManualCaptcha() {
 
         if (response && response.ok) {
             const data = await response.json();
-            if (data.captchaImage && imgEl) {
-                imgEl.src = data.captchaImage;
+            if (typeof data.captchaImage === 'string' && /^data:image\/(?:png|jpeg|jpg|webp|gif);base64,/i.test(data.captchaImage.trim()) && imgEl) {
+                imgEl.src = data.captchaImage.trim();
                 if (inputEl) {
                     inputEl.value = '';
                     inputEl.focus();

@@ -2,6 +2,7 @@ const fs = require('fs');
 const path = require('path');
 const puppeteer = require('puppeteer');
 const ExcelJS = require('exceljs');
+const { escapeHtml, configurePdfPageSecurity, sanitizeSpreadsheetCell } = require('../utils/security');
 
 let shopsDetailsCache = {};
 try {
@@ -229,7 +230,7 @@ class BalancesReportGenerator {
         <html lang="hi">
         <head>
             <meta charset="UTF-8">
-            <title>${title}</title>
+            <title>${escapeHtml(title)}</title>
             <style>
                 body { font-family: 'Nirmala UI', 'Noto Sans Devanagari', Arial, sans-serif; margin: 20px; font-size: 12px; }
                 h2, h3 { text-align: center; margin: 5px 0; color: #333; }
@@ -245,7 +246,7 @@ class BalancesReportGenerator {
         <body>
             <div class="report-header">
                 <h2>म०प्र० स्टेट सिविल सप्लाईज़ कार्पो लि० जिला कार्यालय बैतूल</h2>
-                <h3>दुकानवार उठाव हेतु शेष रिपोर्ट (${schemeLabel}) माह: ${monthHindi} ${year}</h3>
+                <h3>दुकानवार उठाव हेतु शेष रिपोर्ट (${escapeHtml(schemeLabel)}) माह: ${escapeHtml(monthHindi)} ${escapeHtml(year)}</h3>
                 <div style="text-align: center; color: #666; font-size: 10px;">
                     दिनांक: ${new Date().toLocaleString('en-IN', { timeZone: 'Asia/Kolkata' })}
                 </div>
@@ -254,15 +255,16 @@ class BalancesReportGenerator {
         groups.forEach((group, groupIndex) => {
             // Calculate colspan for the group-header: 3 fixed + (commodities * 3) + 3 total
             const totalCols = 3 + (commodities.length * 3) + 3;
+            const headingTarget = options.value || group.label.replace(/.*: /, '');
 
             html += `
             <h4 style="color: #000080; border-left: 4px solid #000080; padding-left: 10px;">
-                ${groupIndex + 1}. ${options.type === 'issueCenter' ? 'व्यक्तिगत प्रदाय केन्द्र' : 'सेक्टर एवं परिवहनकर्तावार'} दुकान उठाव शेष विवरण - ${options.value || group.label.replace(/.*: /, '')}
+                ${groupIndex + 1}. ${options.type === 'issueCenter' ? 'व्यक्तिगत प्रदाय केन्द्र' : 'सेक्टर एवं परिवहनकर्तावार'} दुकान उठाव शेष विवरण - ${escapeHtml(headingTarget)}
             </h4>
             <table>
                 <thead>
                     <tr class="group-header">
-                        <td colspan="${totalCols}" style="text-align:left; padding: 6px 8px; font-size:13px;">${group.label}</td>
+                        <td colspan="${totalCols}" style="text-align:left; padding: 6px 8px; font-size:13px;">${escapeHtml(group.label)}</td>
                     </tr>
                     <tr>
                         <th rowspan="2" width="30">क्र.</th>
@@ -301,8 +303,8 @@ class BalancesReportGenerator {
 
                 html += `<tr>
                     <td>${sIdx + 1}</td>
-                    <td>${shop.shopCode}</td>
-                    <td class="shop-name" title="${resolvedName}">${resolvedName}</td>`;
+                    <td>${escapeHtml(shop.shopCode)}</td>
+                    <td class="shop-name" title="${escapeHtml(resolvedName)}">${escapeHtml(resolvedName)}</td>`;
                 
                 commodities.forEach(c => {
                     const allot = ((shop.allotedComm && shop.allotedComm[c]) || 0).toFixed(2);
@@ -350,6 +352,7 @@ class BalancesReportGenerator {
 
         try {
             const page = await browser.newPage();
+            await configurePdfPageSecurity(page, { allowGoogleFonts: false, allowScripts: false });
             await page.setContent(htmlContent, { waitUntil: 'networkidle0' });
             
             const pdfBuffer = await page.pdf({
@@ -368,7 +371,7 @@ class BalancesReportGenerator {
             const fileName = `Balance_Shops_${schemeName}_${monthName}_${year}_${dateStr}.pdf`;
 
             res.setHeader('Content-Type', 'application/pdf');
-            res.setHeader('Content-Disposition', `attachment; filename=${fileName}`);
+            res.setHeader('Content-Disposition', `attachment; filename="${fileName}"`);
             res.send(Buffer.from(pdfBuffer));
         } catch (error) {
             console.error(error);
@@ -409,12 +412,12 @@ class BalancesReportGenerator {
         worksheet.addRow(Array.from({length: 3 + commodities.length + 1}, (_, i) => i + 1));
         
         groups.forEach(group => {
-            worksheet.addRow([group.label]);
+            worksheet.addRow([sanitizeSpreadsheetCell(group.label)]);
             group.shops.forEach((shop, i) => {
                 let row = [
                     i + 1, 
-                    shop.shopCode, 
-                    shop.shopName
+                    sanitizeSpreadsheetCell(shop.shopCode), 
+                    sanitizeSpreadsheetCell(shop.shopName)
                 ];
                 commodities.forEach(c => {
                     const allot = ((shop.allotedComm && shop.allotedComm[c]) || 0).toFixed(2);
@@ -437,7 +440,7 @@ class BalancesReportGenerator {
         const fileName = `Balance_Shops_${schemeName}_${monthName}_${year}_${dateStr}.xlsx`;
 
         res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
-        res.setHeader('Content-Disposition', `attachment; filename=${fileName}`);
+        res.setHeader('Content-Disposition', `attachment; filename="${fileName}"`);
         
         await workbook.xlsx.write(res);
         res.end();
@@ -706,13 +709,13 @@ class BalancesReportGenerator {
         const subTitle = `माह: ${monthHindi} ${year}${filterIssueCenter ? '  |  प्रदाय केंद्र: ' + filterIssueCenter : ''}  |  दिनांक: ${new Date().toLocaleDateString('en-IN', { timeZone: 'Asia/Kolkata' })}`;
 
         ws.mergeCells('A1:J1');
-        ws.getCell('A1').value = title;
+        ws.getCell('A1').value = sanitizeSpreadsheetCell(title);
         ws.getCell('A1').font = { bold: true, size: 13, name: 'Arial' };
         ws.getCell('A1').alignment = { horizontal: 'center', vertical: 'middle' };
         ws.getRow(1).height = 24;
 
         ws.mergeCells('A2:J2');
-        ws.getCell('A2').value = subTitle;
+        ws.getCell('A2').value = sanitizeSpreadsheetCell(subTitle);
         ws.getCell('A2').font = { size: 10, name: 'Arial', italic: true };
         ws.getCell('A2').alignment = { horizontal: 'center' };
 
@@ -747,7 +750,7 @@ class BalancesReportGenerator {
         // Data rows
         rows.forEach((r, idx) => {
             const row = ws.addRow([
-                idx + 1, r.displayLabel || r.group, r.pendingShops, r.pendingQty,
+                idx + 1, sanitizeSpreadsheetCell(r.displayLabel || r.group), r.pendingShops, r.pendingQty,
                 r.rice.shops, r.rice.qty,
                 r.wheat.shops, r.wheat.qty,
                 r.salt.shops, r.salt.qty
@@ -813,13 +816,13 @@ class BalancesReportGenerator {
 
         const dateStr = new Date().toLocaleString('en-IN', { timeZone: 'Asia/Kolkata' });
 
-        const icTitleText = filterIssueCenter ? ` (${filterIssueCenter})` : '';
-        const icSubText = filterIssueCenter ? ` &nbsp;|&nbsp; प्रदाय केंद्र: ${filterIssueCenter}` : '';
+        const icTitleText = filterIssueCenter ? ` (${escapeHtml(filterIssueCenter)})` : '';
+        const icSubText = filterIssueCenter ? ` &nbsp;|&nbsp; प्रदाय केंद्र: ${escapeHtml(filterIssueCenter)}` : '';
 
         const rowsHtml = rows.map((r, idx) => `
             <tr>
                 <td style="width:30px;">${idx + 1}</td>
-                <td class="group-col">${r.displayLabel || r.group}</td>
+                <td class="group-col">${escapeHtml(r.displayLabel || r.group)}</td>
                 <td class="${r.pendingShops > 5 ? 'high' : ''}">${r.pendingShops}</td>
                 <td class="bal-red">${(r.pendingQty || 0).toFixed(2)}</td>
                 <td>${r.rice?.shops || 0}</td>
@@ -834,7 +837,7 @@ class BalancesReportGenerator {
 <html lang="hi">
 <head>
   <meta charset="UTF-8">
-  <title>दुकान उठाव शेष — ${groupLabel}वार${icTitleText}</title>
+  <title>दुकान उठाव शेष — ${escapeHtml(groupLabel)}वार${icTitleText}</title>
   <style>
     body { font-family: 'Nirmala UI', 'Noto Sans Devanagari', Arial, sans-serif; margin: 15px; font-size: 10px; color: #111; }
     h2 { text-align:center; font-size:14px; margin:3px 0; }
@@ -854,7 +857,7 @@ class BalancesReportGenerator {
 </head>
 <body>
   <h2>म.प्र. स्टेट सिविल सप्लाईज़ कार्पो. लि. — जिला कार्यालय बैतूल</h2>
-  <h3>दुकान उठाव शेष रिपोर्ट — ${groupLabel}वार विश्लेषण &nbsp;|&nbsp; माह: ${monthHindi} ${year}${icSubText}</h3>
+  <h3>दुकान उठाव शेष रिपोर्ट — ${escapeHtml(groupLabel)}वार विश्लेषण &nbsp;|&nbsp; माह: ${escapeHtml(monthHindi)} ${escapeHtml(year)}${icSubText}</h3>
   <table>
     <thead>
       <tr>
@@ -907,6 +910,7 @@ class BalancesReportGenerator {
         });
         try {
             const page = await browser.newPage();
+            await configurePdfPageSecurity(page, { allowGoogleFonts: false, allowScripts: false });
             await page.setContent(htmlContent, { waitUntil: 'networkidle0' });
             const pdfBuffer = await page.pdf({
                 format: 'A4',

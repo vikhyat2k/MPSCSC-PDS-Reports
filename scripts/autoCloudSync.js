@@ -19,6 +19,8 @@ class AutoCloudSync {
     }
 
     init() {
+        // Disabled by default for security: only run when explicitly opted in locally
+        if (process.env.ENABLE_AUTO_GIT_SYNC !== 'true') return;
         // Only run locally when git is present and NODE_ENV is not production
         if (process.env.NODE_ENV === 'production') return;
 

@@ -99,10 +99,6 @@ class DatabaseManager {
       )
     `);
 
-    // Performance indexes for report history queries
-    await this.run(`CREATE INDEX IF NOT EXISTS idx_reports_scheme_generated ON reports(scheme, generated_at DESC)`);
-    await this.run(`CREATE INDEX IF NOT EXISTS idx_reports_period ON reports(month, year)`);
-
     // Portal users table (for application login)
     await this.run(`
       CREATE TABLE IF NOT EXISTS app_users (
@@ -377,6 +373,28 @@ class DatabaseManager {
     await this.run(`CREATE INDEX IF NOT EXISTS idx_tasks_dept ON supervision_tasks(department_category)`);
     await this.run(`CREATE INDEX IF NOT EXISTS idx_tasks_created ON supervision_tasks(created_at DESC)`);
 
+    // PDS Lifting & Distribution Supervision SOP (HQ Bhopal Order No. 20932/2026-27/494 dated 07.12.2026)
+    await this.run(`
+      CREATE TABLE IF NOT EXISTS supervision_pds_sop (
+        id TEXT PRIMARY KEY,
+        cycle_month TEXT NOT NULL,
+        role_level TEXT NOT NULL DEFAULT 'dm',
+        point_no INTEGER NOT NULL,
+        status TEXT NOT NULL DEFAULT 'PENDING',
+        action_date TEXT,
+        csms_discrepancy_qty REAL DEFAULT 0,
+        deficit_demand_sent INTEGER DEFAULT 0,
+        intra_district_fifo_ok INTEGER DEFAULT 0,
+        stack_quality_ok INTEGER DEFAULT 0,
+        transporter_action_count INTEGER DEFAULT 0,
+        remarks TEXT,
+        updated_by TEXT,
+        updated_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+        UNIQUE(cycle_month, role_level, point_no)
+      )
+    `);
+    await this.run(`CREATE INDEX IF NOT EXISTS idx_pds_sop_cycle_role ON supervision_pds_sop(cycle_month, role_level)`);
+
 
     // Migration: add scheme and insights columns if they don't exist
     try {
@@ -398,6 +416,10 @@ class DatabaseManager {
       await this.run(`ALTER TABLE reports ADD COLUMN to_date TEXT`);
       console.log('✅ DB Migration: added to_date column');
     } catch (e) {}
+
+    // Performance indexes for report history queries (must run after scheme column migration on fresh DBs)
+    await this.run(`CREATE INDEX IF NOT EXISTS idx_reports_scheme_generated ON reports(scheme, generated_at DESC)`);
+    await this.run(`CREATE INDEX IF NOT EXISTS idx_reports_period ON reports(month, year)`);
 
     // Migration: add is_test column to all supervision tables
     const supervTables = [
@@ -1350,6 +1372,7 @@ class DatabaseManager {
     try {
       // NOTE: seedOfficialTasksIfEmpty disabled so dummy tasks are not automatically recreated after user deletion.
       // await this.seedOfficialTasksIfEmpty();
+      await this.seedSop20932OrderIfNeeded();
       const countRow = await this.get('SELECT COUNT(*) as c FROM supervision_roster');
       if (countRow && countRow.c > 0) return;
 
@@ -2378,6 +2401,110 @@ class DatabaseManager {
     const total = inserted.inspections + inserted.surprise + inserted.roster + inserted.meetings + inserted.rice;
     console.log(`✅ Seeded ${total} test/dummy records successfully:`, inserted);
     return { success: true, inserted, total, seededCount: total };
+  }
+
+  /**
+   * Seed Official HQ Order 20932/2026-27/494 (07.12.2026) into supervision_tasks once
+   */
+  async seedSop20932OrderIfNeeded() {
+    try {
+      const alreadySeeded = await this.getSetting('sop_20932_order_seeded');
+      if (alreadySeeded === 'true') return;
+
+      const existing = await this.get('SELECT id FROM supervision_tasks WHERE id = ?', ['SOP-20932-2026-12-07']);
+      if (!existing) {
+        await this.saveSupervisionTask({
+          id: 'SOP-20932-2026-12-07',
+          gmail_message_id: 'LOCAL_ORDER_20932_2026_12_07',
+          gmail_thread_id: 'LOCAL_THREAD_20932',
+          letter_ref_no: 'क्रमांक/वितरण/20932/2026-27/494',
+          letter_date: '2026-12-07',
+          issuing_authority: 'प्रबंध संचालक (अनुराग वर्मा), म.प्र. स्टेट सिविल सप्लाईज कार्पोरेशन लि., मुख्यालय भोपाल',
+          department_category: 'HO',
+          subject: 'सार्वजनिक वितरण प्रणाली अंतर्गत खाद्यान्न उठाव एवं वितरण से संबंधित कार्य के पर्यवेक्षण हेतु SOP (3 माह अग्रिम भंडारण, 1-5 तारीख मांग, 13 माह अन्नदूत/FIFO एवं CSMS मिलान)',
+          task_description: '1) आगामी 3 माह के आवंटन अनुसार प्रत्येक प्रदायकेन्द्र पर उपलब्धता समीक्षा एवं CSMS/वास्तविक स्टॉक अंतर हेतु क्षेत्रीय WLC से सुधार। 2) माह की 1 से 5 तारीख तक आगामी 3 माह की कमी मांग मुख्यालय वितरण शाखा को प्रेषण। 3) माह की 6 से 10 तारीख तक अंतर-जिला परिवहन आदेश। 4) मुख्यमंत्री अन्नदूत योजना अंतर्गत 13 माह की उपलब्धता एवं FIFO पद्धति से जिले में आंतरिक परिवहन। 5) CSMS पर प्रेषित/प्राप्त मात्रा की ऑनलाइन प्रविष्टि एवं निरीक्षण। 6) न्यूनतम दूरी/व्यय एवं स्टेक चयन समिति द्वारा गुणवत्ता निरीक्षण उपरांत प्रेषण। 7) प्रतिमाह संभागीय समीक्षा बैठक एवं कार्यवाही विवरण मुख्यालय को प्रेषण। 8) विलंब पर जिला प्रबंधक के विरुद्ध कार्यवाही प्रस्ताव एवं अवधि विस्तार अभिमत। 9) समय-सीमा में परिवहन न करने पर परिवहनकर्ता के विरुद्ध कार्यवाही समीक्षा।',
+          assigned_section: 'PDS',
+          responsible_person: 'क्षेत्रीय प्रबंधक (RM) एवं जिला प्रबंधक (DM बैतूल)',
+          priority: 'CRITICAL',
+          due_date: '2027-01-05T18:00:00.000Z',
+          suggested_timeline: 'मासिक चक्र: 1-5 तारीख कमी मांग | 6-10 तारीख परिवहन आदेश | मासिक समीक्षा',
+          deadline_type: 'OFFICIAL_EXPLICIT',
+          requires_confirmation: 0,
+          status: 'IN_PROGRESS',
+          reporting_required: 1,
+          reporting_details: 'CSMS ऑनलाइन प्रविष्टि, 1-5 तारीख मांग पत्र एवं मासिक समीक्षा कार्यवाही विवरण मुख्यालय भोपाल को प्रेषित करना',
+          source_email_url: '#'
+        });
+      }
+      await this.saveSetting('sop_20932_order_seeded', 'true');
+    } catch (e) {
+      console.error('Error seeding SOP 20932 order:', e.message);
+    }
+  }
+
+  /**
+   * Get PDS Lifting & Distribution SOP (20932) monthly checklist progress
+   */
+  async getPdsSopProgress(cycleMonth, roleLevel = null) {
+    let sql = 'SELECT * FROM supervision_pds_sop WHERE cycle_month = ?';
+    const params = [cycleMonth];
+    if (roleLevel && roleLevel !== 'all') {
+      sql += ' AND role_level = ?';
+      params.push(roleLevel);
+    }
+    sql += ' ORDER BY role_level ASC, point_no ASC';
+    return await this.all(sql, params);
+  }
+
+  /**
+   * Save or update a PDS SOP (20932) point status for a cycle month & role level
+   */
+  async savePdsSopPoint(data) {
+    const cycleMonth = String(data.cycle_month || data.cycleMonth || '').trim();
+    const roleLevel = (data.role_level || data.roleLevel) === 'rm' ? 'rm' : 'dm';
+    const pointNo = parseInt(data.point_no || data.pointNo, 10);
+    if (!cycleMonth || !pointNo || pointNo < 1 || pointNo > 9) {
+      throw new Error('Invalid cycle_month or point_no (must be 1-9)');
+    }
+    const id = `SOP20932_${cycleMonth}_${roleLevel}_P${pointNo}`;
+    const status = ['PENDING', 'IN_PROGRESS', 'COMPLETED', 'ESCALATED'].includes(data.status)
+      ? data.status
+      : 'PENDING';
+
+    await this.run(`
+      INSERT INTO supervision_pds_sop (
+        id, cycle_month, role_level, point_no, status, action_date,
+        csms_discrepancy_qty, deficit_demand_sent, intra_district_fifo_ok,
+        stack_quality_ok, transporter_action_count, remarks, updated_by, updated_at
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP)
+      ON CONFLICT(cycle_month, role_level, point_no) DO UPDATE SET
+        status = excluded.status,
+        action_date = excluded.action_date,
+        csms_discrepancy_qty = excluded.csms_discrepancy_qty,
+        deficit_demand_sent = excluded.deficit_demand_sent,
+        intra_district_fifo_ok = excluded.intra_district_fifo_ok,
+        stack_quality_ok = excluded.stack_quality_ok,
+        transporter_action_count = excluded.transporter_action_count,
+        remarks = excluded.remarks,
+        updated_by = excluded.updated_by,
+        updated_at = CURRENT_TIMESTAMP
+    `, [
+      id,
+      cycleMonth,
+      roleLevel,
+      pointNo,
+      status,
+      data.action_date || data.actionDate || null,
+      Number(data.csms_discrepancy_qty ?? data.csmsDiscrepancyQty ?? 0) || 0,
+      data.deficit_demand_sent ? 1 : 0,
+      data.intra_district_fifo_ok ? 1 : 0,
+      data.stack_quality_ok ? 1 : 0,
+      parseInt(data.transporter_action_count ?? data.transporterActionCount ?? 0, 10) || 0,
+      data.remarks || '',
+      data.updated_by || data.updatedBy || roleLevel.toUpperCase()
+    ]);
+
+    return await this.get('SELECT * FROM supervision_pds_sop WHERE id = ?', [id]);
   }
 
   /**

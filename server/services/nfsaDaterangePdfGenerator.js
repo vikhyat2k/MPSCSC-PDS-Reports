@@ -2,6 +2,7 @@ const puppeteer = require('puppeteer');
 const path = require('path');
 const fs = require('fs');
 const { v4: uuidv4 } = require('uuid');
+const { escapeHtml, configurePdfPageSecurity } = require('../utils/security');
 
 class NFSADaterangePdfGenerator {
     getMonthNameHindi(month) {
@@ -67,8 +68,8 @@ class NFSADaterangePdfGenerator {
         </head>
         <body>
             <h2>म०प्र० स्टेट सिविल सप्लाईज़ कार्पो लि० जिला कार्यालय बैतूल</h2>
-            <h3>NFSA दिनांक ${fromD} से ${toD} रेगुलर/अतिरिक्त/पोर्टेबिलिटी , आवंटन उठाव</h3>
-            <h4>दिनांक: ${dateStr} &nbsp;&nbsp; समय: ${timeStr}</h4>
+            <h3>NFSA दिनांक ${escapeHtml(fromD)} से ${escapeHtml(toD)} रेगुलर/अतिरिक्त/पोर्टेबिलिटी , आवंटन उठाव</h3>
+            <h4>दिनांक: ${escapeHtml(dateStr)} &nbsp;&nbsp; समय: ${escapeHtml(timeStr)}</h4>
             <table>
                 <colgroup>
                     <col class="c1"><col class="c2"><col class="c3"><col class="c4">
@@ -142,13 +143,13 @@ class NFSADaterangePdfGenerator {
                 // Column 2: Merged Issue Center cell (rendered only on first row of span)
                 const span = issueCenterSpans.find(s => s.startIndex === i);
                 const col2Html = span 
-                    ? `<td rowspan="${span.count}" style="vertical-align: middle; font-weight: bold; background: #ffffff;">${span.val}</td>` 
+                    ? `<td rowspan="${span.count}" style="vertical-align: middle; font-weight: bold; background: #ffffff;">${escapeHtml(span.val)}</td>` 
                     : '';
 
                 // Column 3: Merged Block cell (rendered only on first row of span)
                 const bSpan = blockSpans.find(s => s.startIndex === i);
                 const col3Html = bSpan 
-                    ? `<td rowspan="${bSpan.count}" style="vertical-align: middle; background: #ffffff;">${bSpan.val}</td>` 
+                    ? `<td rowspan="${bSpan.count}" style="vertical-align: middle; background: #ffffff;">${escapeHtml(bSpan.val)}</td>` 
                     : '';
 
                 htmlContent += `
@@ -157,10 +158,10 @@ class NFSADaterangePdfGenerator {
                         ${col2Html}
                         ${col3Html}
                         <td>${shopCount}</td>
-                        <td>${sector.sectorName || ''}</td>
+                        <td>${escapeHtml(sector.sectorName || '')}</td>
                         <td>${(sector.dispatch || 0).toFixed(2)}</td>
-                        <td>${sector.transporter || ''}</td>
-                        <td>${sector.mobileNumber || ''}</td>
+                        <td>${escapeHtml(sector.transporter || '')}</td>
+                        <td>${escapeHtml(sector.mobileNumber || '')}</td>
                     </tr>
                 `;
             });
@@ -200,6 +201,7 @@ class NFSADaterangePdfGenerator {
 
         try {
             const page = await browser.newPage();
+            await configurePdfPageSecurity(page, { allowGoogleFonts: false, allowScripts: false });
             await page.setContent(htmlContent, { waitUntil: 'networkidle0' });
             await page.pdf({ path: filepath, format: 'A4', landscape: true, printBackground: true });
             await browser.close();

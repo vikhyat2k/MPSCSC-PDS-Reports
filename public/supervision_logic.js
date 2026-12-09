@@ -6,6 +6,25 @@
  * ══════════════════════════════════════════════════════════
  */
 
+if (typeof window.pdsSecurityInstall === 'function') {
+    window.pdsSecurityInstall();
+}
+
+function _svSafeHttpUrl(url) {
+    if (typeof window.pdsSanitizeHttpUrl === 'function') {
+        return window.pdsSanitizeHttpUrl(url, false);
+    }
+    if (typeof url !== 'string') return '';
+    const trimmed = url.trim();
+    if (!trimmed) return '';
+    try {
+        const u = new URL(trimmed);
+        return (u.protocol === 'https:' || u.protocol === 'http:') ? u.href : '';
+    } catch {
+        return '';
+    }
+}
+
 // Global Module State
 const SupervState = {
     mode: 'dm', // 'dm' or 'rm'
@@ -134,6 +153,12 @@ function setSupervisionMode(mode) {
     renderDashboard();
     renderRosterTable();
     selectProtocolDay('mon');
+
+    const sopRoleSel = document.getElementById('sopRoleSelector');
+    if (sopRoleSel) sopRoleSel.value = mode;
+    if (SupervState.currentView === 'pds-sop' && typeof loadPdsSopProgress === 'function') {
+        loadPdsSopProgress();
+    }
 }
 
 // ── Navigation Tab Switcher ───────────────────────────────
@@ -153,6 +178,16 @@ function showSupervView(viewId, navEl) {
     }
     if (viewId === 'tasks') {
         loadSupervisionTasks();
+    }
+    if (viewId === 'pds-sop') {
+        const monthEl = document.getElementById('sopCycleMonth');
+        if (monthEl && !monthEl.value) {
+            const now = new Date();
+            monthEl.value = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`;
+        }
+        const roleEl = document.getElementById('sopRoleSelector');
+        if (roleEl) roleEl.value = SupervState.mode || 'dm';
+        loadPdsSopProgress();
     }
 }
 
@@ -263,7 +298,7 @@ function renderDashboard() {
                     </span>
                 </td>
                 <td>
-                    <button class="btn btn-secondary btn-sm" onclick="viewInspectionReport('${insp.id}')">🖨️ देखें / प्रिंट</button>
+                    <button class="btn btn-secondary btn-sm" data-sv-action="view-insp" data-sv-id="${escapeHtml(insp.id)}">🖨️ देखें / प्रिंट</button>
                 </td>
             </tr>
         `;
@@ -790,7 +825,7 @@ function renderSurpriseTable() {
             <td><span style="font-weight:700; color:${sv.score >= 80 ? 'var(--superv-success)' : 'var(--superv-danger)'};">${sv.score}%</span></td>
             <td>${escapeHtml(sv.payload?.overallRemark || 'व्यवस्थाएं परखी गईं।')}</td>
             <td>
-                <button class="btn btn-secondary btn-sm" onclick="deleteSurpriseVisit('${sv.id}')">🗑️ हटाएं</button>
+                <button class="btn btn-secondary btn-sm" data-sv-action="delete-surprise" data-sv-id="${escapeHtml(sv.id)}">🗑️ हटाएं</button>
             </td>
         </tr>
     `).join('');
@@ -798,7 +833,7 @@ function renderSurpriseTable() {
 
 async function deleteSurpriseVisit(id) {
     if (confirm('क्या आप इस औचक निरीक्षण प्रविष्टि को हटाना चाहते हैं?')) {
-        await fetch('/api/supervision/surprise/' + id, { method: 'DELETE' });
+        await fetch('/api/supervision/surprise/' + encodeURIComponent(id), { method: 'DELETE' });
         await fetchSurpriseVisits();
         renderSurpriseTable();
         renderDashboard();
@@ -839,8 +874,8 @@ function renderRosterTable() {
                 <td>${escapeHtml(r.remarks || '-')}</td>
                 <td>
                     <div style="display:flex; gap:6px;">
-                        <button class="btn btn-secondary btn-sm" onclick="editRosterItem('${r.id}')">संशोधित</button>
-                        <button class="btn btn-danger btn-sm" onclick="deleteRosterItem('${r.id}')">✕</button>
+                        <button class="btn btn-secondary btn-sm" data-sv-action="edit-roster" data-sv-id="${escapeHtml(r.id)}">संशोधित</button>
+                        <button class="btn btn-danger btn-sm" data-sv-action="delete-roster" data-sv-id="${escapeHtml(r.id)}">✕</button>
                     </div>
                 </td>
             </tr>
@@ -921,7 +956,7 @@ async function handleSaveRosterItem(e) {
 
 async function deleteRosterItem(id) {
     if (confirm('क्या आप इस रोस्टर लक्ष्य को हटाना चाहते हैं?')) {
-        await fetch('/api/supervision/roster/' + id, { method: 'DELETE' });
+        await fetch('/api/supervision/roster/' + encodeURIComponent(id), { method: 'DELETE' });
         await fetchRoster();
         renderRosterTable();
     }
@@ -1350,7 +1385,7 @@ function viewInspectionReport(id) {
                     <td style="width:25%;"><strong>प्रदाय केन्द्र:</strong> ${escapeHtml(insp.issue_center)}</td>
                     <td style="width:25%;"><strong>निरीक्षण माह:</strong> ${escapeHtml(insp.inspection_month || '')}</td>
                     <td style="width:25%;"><strong>निरीक्षण दिनांक:</strong> ${escapeHtml(insp.inspection_date)}</td>
-                    <td style="width:25%;"><strong>संबद्ध गोदाम:</strong> ${insp.godowns_count || 1}</td>
+                    <td style="width:25%;"><strong>संबद्ध गोदाम:</strong> ${Number(insp.godowns_count) || 1}</td>
                 </tr>
                 <tr>
                     <td colspan="2"><strong>निरीक्षणकर्ता अधिकारी:</strong> ${escapeHtml(insp.officer_name || '')} (${escapeHtml(insp.officer_designation || '')})</td>
@@ -1364,10 +1399,10 @@ function viewInspectionReport(id) {
             <h4 style="margin:12px 0 6px; font-size:12px;">1. गोदाम में आरक्षण की स्थिति (MT):</h4>
             <table class="official-table">
                 <tr>
-                    <th>गेहूं</th><td>${res.wheat || 0} MT</td>
-                    <th>चावल</th><td>${res.rice || 0} MT</td>
-                    <th>शक्कर</th><td>${res.sugar || 0} MT</td>
-                    <th>नमक</th><td>${res.salt || 0} MT</td>
+                    <th>गेहूं</th><td>${Number(res.wheat) || 0} MT</td>
+                    <th>चावल</th><td>${Number(res.rice) || 0} MT</td>
+                    <th>शक्कर</th><td>${Number(res.sugar) || 0} MT</td>
+                    <th>नमक</th><td>${Number(res.salt) || 0} MT</td>
                 </tr>
             </table>
 
@@ -1390,14 +1425,20 @@ function viewInspectionReport(id) {
                 </thead>
                 <tbody>
                     ${stock.map(s => {
-                        const totB = (s.soundBags||0) + (s.damagedBags||0) + (s.sweepageBags||0);
-                        const totQ = ((s.soundQty||0) + (s.damagedQty||0) + (s.sweepageQty||0)).toFixed(2);
+                        const sB = Number(s.soundBags) || 0;
+                        const sQ = Number(s.soundQty) || 0;
+                        const dB = Number(s.damagedBags) || 0;
+                        const dQ = Number(s.damagedQty) || 0;
+                        const wB = Number(s.sweepageBags) || 0;
+                        const wQ = Number(s.sweepageQty) || 0;
+                        const totB = sB + dB + wB;
+                        const totQ = (sQ + dQ + wQ).toFixed(2);
                         return `
                             <tr>
-                                <td><strong>${s.commodity}</strong></td>
-                                <td style="text-align:right;">${s.soundBags||0}</td><td style="text-align:right;">${(s.soundQty||0).toFixed(2)}</td>
-                                <td style="text-align:right;">${s.damagedBags||0}</td><td style="text-align:right;">${(s.damagedQty||0).toFixed(2)}</td>
-                                <td style="text-align:right;">${s.sweepageBags||0}</td><td style="text-align:right;">${(s.sweepageQty||0).toFixed(2)}</td>
+                                <td><strong>${escapeHtml(s.commodity || '')}</strong></td>
+                                <td style="text-align:right;">${sB}</td><td style="text-align:right;">${sQ.toFixed(2)}</td>
+                                <td style="text-align:right;">${dB}</td><td style="text-align:right;">${dQ.toFixed(2)}</td>
+                                <td style="text-align:right;">${wB}</td><td style="text-align:right;">${wQ.toFixed(2)}</td>
                                 <td style="text-align:right; font-weight:700;">${totB}</td><td style="text-align:right; font-weight:700;">${totQ}</td>
                             </tr>
                         `;
@@ -1408,20 +1449,20 @@ function viewInspectionReport(id) {
             <h4 style="margin:12px 0 6px; font-size:12px;">3. द्वार प्रदाय योजना उठाव एवं पावती संकलन स्थिति:</h4>
             <table class="official-table">
                 <tr>
-                    <td><strong>गेहूं उठाव:</strong> ${dd.wheatLifted||0} Qtl</td>
-                    <td><strong>चावल उठाव:</strong> ${dd.riceLifted||0} Qtl</td>
-                    <td><strong>शक्कर उठाव:</strong> ${dd.sugarLifted||0} Qtl</td>
-                    <td><strong>नमक उठाव:</strong> ${dd.saltLifted||0} Qtl</td>
+                    <td><strong>गेहूं उठाव:</strong> ${Number(dd.wheatLifted) || 0} Qtl</td>
+                    <td><strong>चावल उठाव:</strong> ${Number(dd.riceLifted) || 0} Qtl</td>
+                    <td><strong>शक्कर उठाव:</strong> ${Number(dd.sugarLifted) || 0} Qtl</td>
+                    <td><strong>नमक उठाव:</strong> ${Number(dd.saltLifted) || 0} Qtl</td>
                 </tr>
                 <tr>
-                    <td><strong>प्रदाय उ०मू०दु० संख्या:</strong> ${dd.fpsDeliveredCount||0}</td>
-                    <td><strong>परिवहनकर्ता पावती दिनांक:</strong> ${dd.transporterReceiptDate||'-'}</td>
-                    <td><strong>जि०का० प्रेषण दिनांक:</strong> ${dd.receiptSentToDO||'-'}</td>
-                    <td><strong>सॉफ्टवेयर प्रविष्टि दिनांक:</strong> ${dd.enteredInSoftwareDate||'-'}</td>
+                    <td><strong>प्रदाय उ०मू०दु० संख्या:</strong> ${Number(dd.fpsDeliveredCount) || 0}</td>
+                    <td><strong>परिवहनकर्ता पावती दिनांक:</strong> ${escapeHtml(dd.transporterReceiptDate || '-')}</td>
+                    <td><strong>जि०का० प्रेषण दिनांक:</strong> ${escapeHtml(dd.receiptSentToDO || '-')}</td>
+                    <td><strong>सॉफ्टवेयर प्रविष्टि दिनांक:</strong> ${escapeHtml(dd.enteredInSoftwareDate || '-')}</td>
                 </tr>
             </table>
 
-            <h4 style="margin:12px 0 6px; font-size:12px;">4. 16-17 बिंदु निरीक्षण चैकलिस्ट अनुपालन स्तर: ${insp.compliance_score}%</h4>
+            <h4 style="margin:12px 0 6px; font-size:12px;">4. 16-17 बिंदु निरीक्षण चैकलिस्ट अनुपालन स्तर: ${Number(insp.compliance_score) || 0}%</h4>
             <table class="official-table">
                 <thead>
                     <tr><th>क्र.</th><th>निरीक्षण बिंदु विवरण</th><th>स्थिति</th></tr>
@@ -1506,16 +1547,16 @@ function renderArchivesTable() {
     tbody.innerHTML = list.map(insp => `
         <tr>
             <td style="font-family:monospace; font-size:12px;">${escapeHtml(insp.id)}</td>
-            <td><span style="font-size:11px; padding:2px 6px; border-radius:4px; background:rgba(14,165,233,0.15); color:var(--superv-accent); font-weight:700;">${(insp.mode || 'DM').toUpperCase()}</span></td>
+            <td><span style="font-size:11px; padding:2px 6px; border-radius:4px; background:rgba(14,165,233,0.15); color:var(--superv-accent); font-weight:700;">${escapeHtml((insp.mode || 'DM').toUpperCase())}</span></td>
             <td><strong>${escapeHtml(insp.issue_center)}</strong></td>
             <td>${escapeHtml(insp.inspection_date)}</td>
             <td>${escapeHtml(insp.officer_name || '-')}</td>
-            <td style="text-align:center;">${insp.godowns_count || 1}</td>
-            <td><span style="font-weight:700; color:${insp.compliance_score >= 80 ? 'var(--superv-success)' : 'var(--superv-warning)'};">${insp.compliance_score}%</span></td>
+            <td style="text-align:center;">${Number(insp.godowns_count) || 1}</td>
+            <td><span style="font-weight:700; color:${insp.compliance_score >= 80 ? 'var(--superv-success)' : 'var(--superv-warning)'};">${Number(insp.compliance_score) || 0}%</span></td>
             <td>
                 <div style="display:flex; gap:6px;">
-                    <button class="btn btn-secondary btn-sm" onclick="viewInspectionReport('${insp.id}')">🖨️ देखें / प्रिंट</button>
-                    <button class="btn btn-danger btn-sm" onclick="deleteInspection('${insp.id}')">🗑️ हटाएं</button>
+                    <button class="btn btn-secondary btn-sm" data-sv-action="view-insp" data-sv-id="${escapeHtml(insp.id)}">🖨️ देखें / प्रिंट</button>
+                    <button class="btn btn-danger btn-sm" data-sv-action="delete-insp" data-sv-id="${escapeHtml(insp.id)}">🗑️ हटाएं</button>
                 </div>
             </td>
         </tr>
@@ -1528,7 +1569,7 @@ function filterArchivesTable() {
 
 async function deleteInspection(id) {
     if (confirm('क्या आप इस निरीक्षण प्रतिवेदन को हमेशा के लिए हटाना चाहते हैं?')) {
-        await fetch('/api/supervision/inspections/' + id, { method: 'DELETE' });
+        await fetch('/api/supervision/inspections/' + encodeURIComponent(id), { method: 'DELETE' });
         await fetchInspections();
         await fetchSupervisionStats();
         renderDashboard();
@@ -1740,27 +1781,28 @@ function addRiceLotRow(lot = null, snoOverride = null) {
 
     const tr = document.createElement('tr');
     tr.className = 'rice-lot-row';
+    const safeNumAttr = (val) => (val === '' || val === null || val === undefined || isNaN(Number(val))) ? '' : escapeHtml(String(val));
     tr.innerHTML = `
-        <td class="rice-sno" style="font-weight:700; text-align:center;">${sno}</td>
+        <td class="rice-sno" style="font-weight:700; text-align:center;">${Number(sno) || 1}</td>
         <td><input type="text" class="superv-input miller-name-input rice-miller" value="${escapeHtml(d.millerName)}" placeholder="Miller Name" style="width:100%; min-width:160px; text-align:left;"></td>
         <td><input type="text" class="superv-input rice-stack" value="${escapeHtml(d.stackNo)}" placeholder="S-01" style="width:100%; min-width:60px;"></td>
         <td><input type="text" class="superv-input rice-lot" value="${escapeHtml(d.lotNo)}" placeholder="LOT-01" style="width:100%; min-width:80px;"></td>
-        <td><input type="number" step="0.01" class="superv-input rice-qty" value="${d.quantityMt !== '' ? d.quantityMt : ''}" placeholder="29.00" oninput="recalculateRiceTotals()" style="width:100%; min-width:75px;"></td>
-        <td><input type="number" step="1" class="superv-input rice-bags" value="${d.noOfBags !== '' ? d.noOfBags : ''}" placeholder="580" oninput="recalculateRiceTotals()" style="width:100%; min-width:65px;"></td>
-        <td><input type="date" class="superv-input rice-receipt-date" value="${d.receiptDate || today}" style="width:100%; min-width:100px;"></td>
-        <td><input type="number" step="0.01" class="superv-input rice-broken-small" value="${d.brokenSmall !== '' ? d.brokenSmall : ''}" placeholder="0.00" oninput="recalculateRiceRow(this.closest('tr'))" style="width:100%; min-width:60px;"></td>
-        <td><input type="number" step="0.01" class="superv-input rice-broken-big" value="${d.brokenBig !== '' ? d.brokenBig : ''}" placeholder="0.00" oninput="recalculateRiceRow(this.closest('tr'))" style="width:100%; min-width:60px;"></td>
-        <td><input type="number" step="0.01" class="superv-input rice-broken-total" value="${d.brokenTotal !== '' ? d.brokenTotal : ''}" placeholder="0.00" readonly style="width:100%; min-width:65px; background:rgba(15,46,90,0.08); font-weight:700;"></td>
-        <td><input type="number" step="0.01" class="superv-input rice-fm-inorg" value="${d.fmInorg !== '' ? d.fmInorg : ''}" placeholder="0.00" oninput="recalculateRiceRow(this.closest('tr'))" style="width:100%; min-width:60px;"></td>
-        <td><input type="number" step="0.01" class="superv-input rice-fm-org" value="${d.fmOrg !== '' ? d.fmOrg : ''}" placeholder="0.00" oninput="recalculateRiceRow(this.closest('tr'))" style="width:100%; min-width:60px;"></td>
-        <td><input type="number" step="0.01" class="superv-input rice-fm-total" value="${d.fmTotal !== '' ? d.fmTotal : ''}" placeholder="0.00" readonly style="width:100%; min-width:65px; background:rgba(15,46,90,0.08); font-weight:700;"></td>
-        <td><input type="number" step="0.01" class="superv-input rice-damaged" value="${d.damaged !== '' ? d.damaged : ''}" placeholder="0.00" oninput="recalculateRiceRow(this.closest('tr'))" style="width:100%; min-width:65px;"></td>
-        <td><input type="text" class="superv-input rice-admixture" value="${d.admixture !== '' ? d.admixture : ''}" placeholder="NA" title="Common चावल हेतु अधोवर्ग अपमिश्रण लागू नहीं (NA)" oninput="recalculateRiceRow(this.closest('tr'))" style="width:100%; min-width:65px;"></td>
-        <td><input type="number" step="0.01" class="superv-input rice-red" value="${d.redKernels !== '' ? d.redKernels : ''}" placeholder="0.00" oninput="recalculateRiceRow(this.closest('tr'))" style="width:100%; min-width:65px;"></td>
-        <td><input type="number" step="0.01" class="superv-input rice-chalky" value="${d.chalky !== '' ? d.chalky : ''}" placeholder="0.00" oninput="recalculateRiceRow(this.closest('tr'))" style="width:100%; min-width:65px;"></td>
-        <td><input type="number" step="0.01" class="superv-input rice-discoloured" value="${d.discoloured !== '' ? d.discoloured : ''}" placeholder="0.00" oninput="recalculateRiceRow(this.closest('tr'))" style="width:100%; min-width:65px;"></td>
-        <td><input type="number" step="0.01" class="superv-input rice-dehusked" value="${d.dehusked !== '' ? d.dehusked : ''}" placeholder="0.00" oninput="recalculateRiceRow(this.closest('tr'))" style="width:100%; min-width:65px;"></td>
-        <td><input type="number" step="0.01" class="superv-input rice-frk" value="${d.frk !== '' ? d.frk : ''}" placeholder="1.00" oninput="recalculateRiceRow(this.closest('tr'))" style="width:100%; min-width:60px;"></td>
+        <td><input type="number" step="0.01" class="superv-input rice-qty" value="${safeNumAttr(d.quantityMt)}" placeholder="29.00" oninput="recalculateRiceTotals()" style="width:100%; min-width:75px;"></td>
+        <td><input type="number" step="1" class="superv-input rice-bags" value="${safeNumAttr(d.noOfBags)}" placeholder="580" oninput="recalculateRiceTotals()" style="width:100%; min-width:65px;"></td>
+        <td><input type="date" class="superv-input rice-receipt-date" value="${escapeHtml(d.receiptDate || today)}" style="width:100%; min-width:100px;"></td>
+        <td><input type="number" step="0.01" class="superv-input rice-broken-small" value="${safeNumAttr(d.brokenSmall)}" placeholder="0.00" oninput="recalculateRiceRow(this.closest('tr'))" style="width:100%; min-width:60px;"></td>
+        <td><input type="number" step="0.01" class="superv-input rice-broken-big" value="${safeNumAttr(d.brokenBig)}" placeholder="0.00" oninput="recalculateRiceRow(this.closest('tr'))" style="width:100%; min-width:60px;"></td>
+        <td><input type="number" step="0.01" class="superv-input rice-broken-total" value="${safeNumAttr(d.brokenTotal)}" placeholder="0.00" readonly style="width:100%; min-width:65px; background:rgba(15,46,90,0.08); font-weight:700;"></td>
+        <td><input type="number" step="0.01" class="superv-input rice-fm-inorg" value="${safeNumAttr(d.fmInorg)}" placeholder="0.00" oninput="recalculateRiceRow(this.closest('tr'))" style="width:100%; min-width:60px;"></td>
+        <td><input type="number" step="0.01" class="superv-input rice-fm-org" value="${safeNumAttr(d.fmOrg)}" placeholder="0.00" oninput="recalculateRiceRow(this.closest('tr'))" style="width:100%; min-width:60px;"></td>
+        <td><input type="number" step="0.01" class="superv-input rice-fm-total" value="${safeNumAttr(d.fmTotal)}" placeholder="0.00" readonly style="width:100%; min-width:65px; background:rgba(15,46,90,0.08); font-weight:700;"></td>
+        <td><input type="number" step="0.01" class="superv-input rice-damaged" value="${safeNumAttr(d.damaged)}" placeholder="0.00" oninput="recalculateRiceRow(this.closest('tr'))" style="width:100%; min-width:65px;"></td>
+        <td><input type="text" class="superv-input rice-admixture" value="${d.admixture !== '' && d.admixture !== null && d.admixture !== undefined ? escapeHtml(d.admixture) : ''}" placeholder="NA" title="Common चावल हेतु अधोवर्ग अपमिश्रण लागू नहीं (NA)" oninput="recalculateRiceRow(this.closest('tr'))" style="width:100%; min-width:65px;"></td>
+        <td><input type="number" step="0.01" class="superv-input rice-red" value="${safeNumAttr(d.redKernels)}" placeholder="0.00" oninput="recalculateRiceRow(this.closest('tr'))" style="width:100%; min-width:65px;"></td>
+        <td><input type="number" step="0.01" class="superv-input rice-chalky" value="${safeNumAttr(d.chalky)}" placeholder="0.00" oninput="recalculateRiceRow(this.closest('tr'))" style="width:100%; min-width:65px;"></td>
+        <td><input type="number" step="0.01" class="superv-input rice-discoloured" value="${safeNumAttr(d.discoloured)}" placeholder="0.00" oninput="recalculateRiceRow(this.closest('tr'))" style="width:100%; min-width:65px;"></td>
+        <td><input type="number" step="0.01" class="superv-input rice-dehusked" value="${safeNumAttr(d.dehusked)}" placeholder="0.00" oninput="recalculateRiceRow(this.closest('tr'))" style="width:100%; min-width:65px;"></td>
+        <td><input type="number" step="0.01" class="superv-input rice-frk" value="${safeNumAttr(d.frk)}" placeholder="1.00" oninput="recalculateRiceRow(this.closest('tr'))" style="width:100%; min-width:60px;"></td>
         <td><input type="text" class="superv-input rice-test-result" value="${escapeHtml(d.testResult || 'Positive')}" placeholder="Positive" style="width:100%; min-width:85px;"></td>
         <td>
             <select class="superv-select rice-result" style="width:100%; min-width:130px; font-size:11px; padding:4px;">
@@ -2037,14 +2079,14 @@ function renderRiceSavedSheetsTable() {
             <td style="font-family:monospace; font-size:12px;">${escapeHtml(item.id)}</td>
             <td><strong>${escapeHtml(item.warehouse_name)}</strong></td>
             <td>${escapeHtml(item.analysis_date)}</td>
-            <td style="text-align:center;">${item.total_lots} लॉट</td>
+            <td style="text-align:center;">${Number(item.total_lots) || 0} लॉट</td>
             <td style="text-align:center; font-weight:700; color:var(--superv-accent);">${Number(item.total_quantity_mt || 0).toFixed(2)} MT</td>
             <td style="text-align:center;">${Number(item.total_bags || 0).toLocaleString('en-IN')}</td>
             <td>
                 <div style="display:flex; gap:6px;">
-                    <button class="btn btn-secondary btn-sm" onclick="viewRiceInspectionPrint('${item.id}')">🖨️ देखें / प्रिंट</button>
-                    <button class="btn btn-secondary btn-sm" onclick="loadRiceInspectionToEditor('${item.id}')">✏️ लोड करें</button>
-                    <button class="btn btn-danger btn-sm" onclick="deleteRiceInspectionSheet('${item.id}')">🗑️ हटाएं</button>
+                    <button class="btn btn-secondary btn-sm" data-sv-action="view-rice" data-sv-id="${escapeHtml(item.id)}">🖨️ देखें / प्रिंट</button>
+                    <button class="btn btn-secondary btn-sm" data-sv-action="load-rice" data-sv-id="${escapeHtml(item.id)}">✏️ लोड करें</button>
+                    <button class="btn btn-danger btn-sm" data-sv-action="delete-rice" data-sv-id="${escapeHtml(item.id)}">🗑️ हटाएं</button>
                 </div>
             </td>
         </tr>
@@ -2080,7 +2122,7 @@ function loadRiceInspectionToEditor(id) {
 
 async function deleteRiceInspectionSheet(id) {
     if (confirm('क्या आप इस चावल गुणवत्ता पत्रक को हटाना चाहते हैं?')) {
-        await fetch('/api/supervision/rice/' + id, { method: 'DELETE' });
+        await fetch('/api/supervision/rice/' + encodeURIComponent(id), { method: 'DELETE' });
         if (SupervState.currentRiceSheetId === id) {
             SupervState.currentRiceSheetId = null;
         }
@@ -2512,7 +2554,8 @@ function initSidebarState() {
 }
 
 function escapeHtml(str) {
-    if (!str) return '';
+    if (typeof window.pdsEscapeHtml === 'function') return window.pdsEscapeHtml(str);
+    if (str === null || str === undefined) return '';
     return String(str)
         .replace(/&/g, '&amp;')
         .replace(/</g, '&lt;')
@@ -2520,6 +2563,32 @@ function escapeHtml(str) {
         .replace(/"/g, '&quot;')
         .replace(/'/g, '&#039;');
 }
+
+document.addEventListener('click', (event) => {
+    const btn = event.target.closest('button[data-sv-action]');
+    if (!btn) return;
+    const action = btn.getAttribute('data-sv-action');
+    const id = btn.getAttribute('data-sv-id');
+    if (!id) return;
+    switch (action) {
+        case 'view-insp': viewInspectionReport(id); break;
+        case 'delete-insp': deleteInspection(id); break;
+        case 'delete-surprise': deleteSurpriseVisit(id); break;
+        case 'edit-roster': editRosterItem(id); break;
+        case 'delete-roster': deleteRosterItem(id); break;
+        case 'view-rice': viewRiceInspectionPrint(id); break;
+        case 'load-rice': loadRiceInspectionToEditor(id); break;
+        case 'delete-rice': deleteRiceInspectionSheet(id); break;
+        case 'confirm-timeline': confirmTaskTimeline(id, btn.getAttribute('data-sv-due') || ''); break;
+        case 'view-task': viewTaskDetails(id); break;
+        case 'complete-task': markTaskComplete(id); break;
+        case 'edit-task': openEditTaskModal(id); break;
+        case 'delete-task': deleteTask(id); break;
+        case 'reanalyze-task': reanalyzeSingleTask(id); break;
+        case 'copy-draft': copyDraftCompliance(id); break;
+        case 'gen-draft': generateDraftCompliance(id); break;
+    }
+});
 
 // ── Test & Dummy Data Management Sandbox ──────────────────
 let activeTestDataState = { total: 0, counts: {}, records: {} };
@@ -2692,6 +2761,8 @@ async function seedTestDataFromUI() {
     }
 }
 
+
+
 async function cleanupTestDataFromUI() {
     const total = activeTestDataState.total || 0;
     if (total === 0) {
@@ -2737,6 +2808,8 @@ async function cleanupTestDataFromUI() {
     }
 }
 
+
+
 /**
  * 1-Click Safe Cleanup of Dummy Tasks specifically from Orders & Tasks Module
  */
@@ -2758,6 +2831,8 @@ async function deleteDummyTasksFromUI() {
         alert('सर्वर त्रुटि: ' + err.message);
     }
 }
+
+
 
 // ════════════════════════════════════════════════════════════
 // OFFICIAL ORDERS & TASKS MODULE LOGIC
@@ -2859,36 +2934,36 @@ function renderTasksTable(tasks) {
 
         // If requires confirmation, offer one-click confirmation
         if (t.requires_confirmation && t.status !== 'COMPLETED') {
-            deadlineHtml += `<button type="button" class="btn btn-secondary btn-sm" style="font-size:10px; padding:2px 6px; margin-top:4px; color:#d97706; border-color:#d97706;" onclick="confirmTaskTimeline('${t.id}', '${t.due_date || ''}')">
+            deadlineHtml += `<button type="button" class="btn btn-secondary btn-sm" style="font-size:10px; padding:2px 6px; margin-top:4px; color:#d97706; border-color:#d97706;" data-sv-action="confirm-timeline" data-sv-id="${escapeHtml(t.id)}" data-sv-due="${escapeHtml(t.due_date || '')}">
                 ✓ समय-सीमा पुष्टि करें
             </button>`;
         }
 
-        const emailUrl = t.source_email_url || `https://mail.google.com/mail/u/0/#inbox/${t.gmail_message_id}`;
+        const safeEmailUrl = _svSafeHttpUrl(t.source_email_url || `https://mail.google.com/mail/u/0/#inbox/${encodeURIComponent(t.gmail_message_id || '')}`) || 'https://mail.google.com/mail/u/0/#inbox';
 
         html += `
             <tr style="${t.isOverdue ? 'background:rgba(239,68,68,0.03);' : ''}">
                 <td>
-                    <div style="font-weight:700; font-size:12px; color:var(--text-main);">${t.id}</div>
+                    <div style="font-weight:700; font-size:12px; color:var(--text-main);">${escapeHtml(t.id)}</div>
                     <div style="margin-top:4px;">${pBadge}</div>
                 </td>
                 <td>
-                    <div style="font-weight:600; font-size:12px; color:var(--text-main);">${t.letter_ref_no || '—'}</div>
-                    <div style="font-size:11px; color:var(--text-muted); margin-top:2px;">दिनांक: ${t.letter_date || '—'}</div>
+                    <div style="font-weight:600; font-size:12px; color:var(--text-main);">${escapeHtml(t.letter_ref_no || '—')}</div>
+                    <div style="font-size:11px; color:var(--text-muted); margin-top:2px;">दिनांक: ${escapeHtml(t.letter_date || '—')}</div>
                 </td>
                 <td>
-                    <div style="font-size:12px; font-weight:600; color:var(--text-main);">${t.issuing_authority}</div>
-                    <div style="font-size:10px; color:var(--text-muted); margin-top:2px;">श्रेणी: ${t.department_category || 'HO'}</div>
+                    <div style="font-size:12px; font-weight:600; color:var(--text-main);">${escapeHtml(t.issuing_authority || '')}</div>
+                    <div style="font-size:10px; color:var(--text-muted); margin-top:2px;">श्रेणी: ${escapeHtml(t.department_category || 'HO')}</div>
                 </td>
                 <td>
-                    <div style="font-weight:600; font-size:12.5px; color:var(--text-main);">${t.subject}</div>
+                    <div style="font-weight:600; font-size:12.5px; color:var(--text-main);">${escapeHtml(t.subject || '')}</div>
                     <div style="font-size:11.5px; color:var(--text-muted); margin-top:4px; max-height:42px; overflow:hidden; text-overflow:ellipsis; display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical;">
-                        ${t.task_description}
+                        ${escapeHtml(t.task_description || '')}
                     </div>
                 </td>
                 <td>
                     <div>${formatSectionBadge(t.assigned_section)}</div>
-                    <div style="font-size:11px; color:var(--text-muted); margin-top:3px;">${t.responsible_person || '—'}</div>
+                    <div style="font-size:11px; color:var(--text-muted); margin-top:3px;">${escapeHtml(t.responsible_person || '—')}</div>
                 </td>
                 <td>
                     ${deadlineHtml}
@@ -2898,28 +2973,28 @@ function renderTasksTable(tasks) {
                 </td>
                 <td style="text-align:center;">
                     <div style="display:flex; flex-direction:column; gap:4px; align-items:center;">
-                        <a href="${emailUrl}" target="_blank" class="btn btn-secondary btn-sm" style="width:100%; text-align:center; font-size:11px; padding:3px 6px; text-decoration:none;" title="मूल ईमेल Gmail में खोलें">
+                        <a href="${escapeHtml(safeEmailUrl)}" target="_blank" rel="noopener noreferrer" class="btn btn-secondary btn-sm" style="width:100%; text-align:center; font-size:11px; padding:3px 6px; text-decoration:none;" title="मूल ईमेल Gmail में खोलें">
                             📨 ईमेल खोलें
                         </a>
                         <div style="display:flex; gap:4px; width:100%;">
-                            <button type="button" class="btn btn-secondary btn-sm" style="flex:1; font-size:11px; padding:3px 4px;" onclick="viewTaskDetails('${t.id}')" title="विस्तार से देखें">
+                            <button type="button" class="btn btn-secondary btn-sm" style="flex:1; font-size:11px; padding:3px 4px;" data-sv-action="view-task" data-sv-id="${escapeHtml(t.id)}" title="विस्तार से देखें">
                                 👁️ विवरण
                             </button>
                             ${t.status !== 'COMPLETED' ? `
-                            <button type="button" class="btn btn-sm" style="background:rgba(16,185,129,0.15); color:#10b981; border:1px solid rgba(16,185,129,0.3); font-size:11px; padding:3px 4px;" onclick="markTaskComplete('${t.id}')" title="कार्य पूर्ण चिह्नित करें">
+                            <button type="button" class="btn btn-sm" style="background:rgba(16,185,129,0.15); color:#10b981; border:1px solid rgba(16,185,129,0.3); font-size:11px; padding:3px 4px;" data-sv-action="complete-task" data-sv-id="${escapeHtml(t.id)}" title="कार्य पूर्ण चिह्नित करें">
                                 ✓ पूर्ण
                             </button>
                             ` : ''}
                         </div>
                         <div style="display:flex; gap:4px; width:100%;">
-                            <button type="button" class="btn btn-secondary btn-sm" style="flex:1; font-size:10px; padding:2px 4px;" onclick="openEditTaskModal('${t.id}')">
+                            <button type="button" class="btn btn-secondary btn-sm" style="flex:1; font-size:10px; padding:2px 4px;" data-sv-action="edit-task" data-sv-id="${escapeHtml(t.id)}">
                                 ✏️ संपादन
                             </button>
-                            <button type="button" class="btn btn-secondary btn-sm" style="font-size:10px; padding:2px 4px; color:#ef4444;" onclick="deleteTask('${t.id}')">
+                            <button type="button" class="btn btn-secondary btn-sm" style="font-size:10px; padding:2px 4px; color:#ef4444;" data-sv-action="delete-task" data-sv-id="${escapeHtml(t.id)}">
                                 🗑️
                             </button>
                         </div>
-                        <button type="button" class="btn btn-secondary btn-sm" style="width:100%; font-size:10px; padding:2px 4px; color:#818cf8; border-color:rgba(99,102,241,0.3); background:rgba(99,102,241,0.06); font-weight:600;" onclick="reanalyzeSingleTask('${t.id}')" title="इस आदेश का AI विश्लेषण करें">
+                        <button type="button" class="btn btn-secondary btn-sm" style="width:100%; font-size:10px; padding:2px 4px; color:#818cf8; border-color:rgba(99,102,241,0.3); background:rgba(99,102,241,0.06); font-weight:600;" data-sv-action="reanalyze-task" data-sv-id="${escapeHtml(t.id)}" title="इस आदेश का AI विश्लेषण करें">
                             🤖 AI विश्लेषण
                         </button>
                     </div>
@@ -2977,7 +3052,7 @@ function formatSectionBadge(sec) {
         'Finance': { name: 'वित्त एवं लेखा', color: '#14b8a6', bg: 'rgba(20,184,166,0.1)' },
         'Admin': { name: 'सामान्य प्रशासन', color: '#64748b', bg: 'rgba(100,116,139,0.1)' }
     };
-    const s = labels[sec] || { name: sec || 'PDS', color: '#3b82f6', bg: 'rgba(59,130,246,0.1)' };
+    const s = labels[sec] || { name: escapeHtml(sec || 'PDS'), color: '#3b82f6', bg: 'rgba(59,130,246,0.1)' };
     return `<span style="display:inline-block; font-size:11px; font-weight:600; padding:2px 7px; border-radius:4px; background:${s.bg}; color:${s.color}; border:1px solid ${s.color}33;">${s.name}</span>`;
 }
 
@@ -2991,7 +3066,7 @@ function formatSectionLabel(sec) {
         'Finance': 'वित्त एवं लेखा',
         'Admin': 'सामान्य प्रशासन'
     };
-    return labels[sec] || sec || 'PDS';
+    return labels[sec] || escapeHtml(sec || 'PDS');
 }
 
 function openNewTaskModal() {
@@ -3077,7 +3152,7 @@ async function handleSaveTask(event) {
 
     try {
         const method = id ? 'PATCH' : 'POST';
-        const url = id ? `/api/supervision/tasks/${id}` : '/api/supervision/tasks';
+        const url = id ? `/api/supervision/tasks/${encodeURIComponent(id)}` : '/api/supervision/tasks';
 
         const res = await fetch(url, {
             method,
@@ -3098,12 +3173,14 @@ async function handleSaveTask(event) {
     }
 }
 
+
+
 async function markTaskComplete(taskId) {
     const remarks = prompt('कार्य पूर्ण करने संबंधी टिप्पणी दर्ज करें (वैकल्पिक):', 'आदेश का पालन सुनिश्चित किया गया।');
     if (remarks === null) return;
 
     try {
-        const res = await fetch(`/api/supervision/tasks/${taskId}`, {
+        const res = await fetch(`/api/supervision/tasks/${encodeURIComponent(taskId)}`, {
             method: 'PATCH',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({
@@ -3124,6 +3201,8 @@ async function markTaskComplete(taskId) {
     }
 }
 
+
+
 async function confirmTaskTimeline(taskId, currentDueDate) {
     const newDateStr = prompt('अधिकारी द्वारा अनुमोदित समय-सीमा दर्ज करें (YYYY-MM-DD):', currentDueDate ? currentDueDate.split('T')[0] : '');
     if (!newDateStr) return;
@@ -3135,7 +3214,7 @@ async function confirmTaskTimeline(taskId, currentDueDate) {
     }
 
     try {
-        const res = await fetch(`/api/supervision/tasks/${taskId}`, {
+        const res = await fetch(`/api/supervision/tasks/${encodeURIComponent(taskId)}`, {
             method: 'PATCH',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({
@@ -3156,11 +3235,13 @@ async function confirmTaskTimeline(taskId, currentDueDate) {
     }
 }
 
+
+
 async function deleteTask(taskId) {
     if (!confirm(`क्या आप कार्य ${taskId} को हटाना चाहते हैं?`)) return;
 
     try {
-        const res = await fetch(`/api/supervision/tasks/${taskId}`, { method: 'DELETE' });
+        const res = await fetch(`/api/supervision/tasks/${encodeURIComponent(taskId)}`, { method: 'DELETE' });
         const data = await res.json();
         if (data.success) {
             await loadSupervisionTasks();
@@ -3170,9 +3251,11 @@ async function deleteTask(taskId) {
     }
 }
 
+
+
 async function viewTaskDetails(taskId) {
     try {
-        const res = await fetch(`/api/supervision/tasks/${taskId}`);
+        const res = await fetch(`/api/supervision/tasks/${encodeURIComponent(taskId)}`);
         const task = await res.json();
         if (!task || task.error) {
             alert('कार्य विवरण लोड करने में असमर्थ');
@@ -3186,8 +3269,8 @@ async function viewTaskDetails(taskId) {
             attachHtml = task.attachments.map(a => `
                 <div style="background:var(--surface); border:1px solid var(--border); border-radius:6px; padding:8px 12px; margin-top:6px; display:flex; justify-content:space-between; align-items:center;">
                     <div>
-                        <div style="font-size:12px; font-weight:600; color:var(--text-main);">📎 ${a.filename}</div>
-                        <div style="font-size:11px; color:var(--text-muted);">${(a.file_size_bytes / 1024).toFixed(1)} KB · ${a.mime_type}</div>
+                        <div style="font-size:12px; font-weight:600; color:var(--text-main);">📎 ${escapeHtml(a.filename || '')}</div>
+                        <div style="font-size:11px; color:var(--text-muted);">${(Number(a.file_size_bytes || 0) / 1024).toFixed(1)} KB · ${escapeHtml(a.mime_type || '')}</div>
                     </div>
                 </div>
             `).join('');
@@ -3199,26 +3282,26 @@ async function viewTaskDetails(taskId) {
             <div style="display:grid; grid-template-columns:1fr 1fr; gap:16px; margin-bottom:16px;">
                 <div style="background:var(--surface); border:1px solid var(--border); border-radius:8px; padding:12px;">
                     <div style="font-size:11px; color:var(--text-muted);">जारीकर्ता प्राधिकारी</div>
-                    <div style="font-size:13px; font-weight:600; color:var(--text-main); margin-top:2px;">${task.issuing_authority}</div>
+                    <div style="font-size:13px; font-weight:600; color:var(--text-main); margin-top:2px;">${escapeHtml(task.issuing_authority || '')}</div>
                     <div style="font-size:11px; color:var(--text-muted); margin-top:6px;">पत्र क्रमांक एवं दिनांक</div>
-                    <div style="font-size:13px; font-weight:600; color:var(--text-main); margin-top:2px;">${task.letter_ref_no || '—'} (दिनांक: ${task.letter_date || '—'})</div>
+                    <div style="font-size:13px; font-weight:600; color:var(--text-main); margin-top:2px;">${escapeHtml(task.letter_ref_no || '—')} (दिनांक: ${escapeHtml(task.letter_date || '—')})</div>
                 </div>
                 <div style="background:var(--surface); border:1px solid var(--border); border-radius:8px; padding:12px;">
                     <div style="font-size:11px; color:var(--text-muted);">समय-सीमा (Due Date)</div>
-                    <div style="font-size:13px; font-weight:600; color:var(--text-main); margin-top:2px;">${dDate}</div>
+                    <div style="font-size:13px; font-weight:600; color:var(--text-main); margin-top:2px;">${escapeHtml(dDate)}</div>
                     <div style="font-size:11px; color:var(--text-muted); margin-top:6px;">प्रभारी शाखा एवं अधिकारी</div>
-                    <div style="font-size:13px; font-weight:600; color:var(--text-main); margin-top:2px;">${formatSectionLabel(task.assigned_section)} — ${task.responsible_person || 'प्रभारी'}</div>
+                    <div style="font-size:13px; font-weight:600; color:var(--text-main); margin-top:2px;">${formatSectionLabel(task.assigned_section)} — ${escapeHtml(task.responsible_person || 'प्रभारी')}</div>
                 </div>
             </div>
 
             <div style="margin-bottom:16px;">
                 <div style="font-size:12px; font-weight:600; color:var(--text-muted);">विषय (Subject):</div>
-                <div style="font-size:14px; font-weight:700; color:var(--text-main); margin-top:4px;">${task.subject}</div>
+                <div style="font-size:14px; font-weight:700; color:var(--text-main); margin-top:4px;">${escapeHtml(task.subject || '')}</div>
             </div>
 
             <div style="background:var(--surface); border:1px solid var(--border); border-radius:8px; padding:14px; margin-bottom:16px;">
                 <div style="font-size:12px; font-weight:600; color:var(--text-muted);">कार्य विवरण एवं निर्देश बिंदु:</div>
-                <div style="font-size:13px; color:var(--text-main); line-height:1.7; margin-top:6px; white-space:pre-wrap;">${task.task_description}</div>
+                <div style="font-size:13px; color:var(--text-main); line-height:1.7; margin-top:6px; white-space:pre-wrap;">${escapeHtml(task.task_description || '')}</div>
             </div>
 
             <div style="margin-bottom:16px;">
@@ -3230,9 +3313,9 @@ async function viewTaskDetails(taskId) {
             <div style="background:rgba(99,102,241,0.08); border:1px solid rgba(99,102,241,0.25); border-radius:8px; padding:12px; margin-bottom:16px;">
                 <div style="display:flex; justify-content:space-between; align-items:center;">
                     <span style="font-size:12px; font-weight:700; color:#818cf8;">🤖 Gemini AI प्रशासनिक विश्लेषण (AI Priority Assessment)</span>
-                    <span class="superv-badge" style="background:rgba(99,102,241,0.2); color:#818cf8; font-size:10.5px; border:1px solid rgba(99,102,241,0.3);">प्राथमिकता: ${task.priority}</span>
+                    <span class="superv-badge" style="background:rgba(99,102,241,0.2); color:#818cf8; font-size:10.5px; border:1px solid rgba(99,102,241,0.3);">प्राथमिकता: ${escapeHtml(task.priority || '')}</span>
                 </div>
-                <div style="font-size:12px; color:var(--text-main); margin-top:5px; line-height:1.5;">${task.ai_priority_reason}</div>
+                <div style="font-size:12px; color:var(--text-main); margin-top:5px; line-height:1.5;">${escapeHtml(task.ai_priority_reason)}</div>
             </div>
             ` : ''}
 
@@ -3240,13 +3323,13 @@ async function viewTaskDetails(taskId) {
             <div style="background:rgba(16,185,129,0.06); border:1px solid rgba(16,185,129,0.25); border-radius:8px; padding:14px; margin-bottom:16px;">
                 <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:8px;">
                     <span style="font-size:12px; font-weight:700; color:#10b981;">📝 एआई स्वतः जनरेटेड पालन प्रतिवेदन प्रारूप (Draft Compliance Note)</span>
-                    <button type="button" class="btn btn-secondary btn-sm" onclick="copyDraftCompliance('${task.id}')" id="btnCopyCompliance_${task.id}" style="font-size:11px; padding:3px 8px;">📋 कॉपी करें</button>
+                    <button type="button" class="btn btn-secondary btn-sm" data-sv-action="copy-draft" data-sv-id="${escapeHtml(task.id)}" id="btnCopyCompliance_${escapeHtml(task.id)}" style="font-size:11px; padding:3px 8px;">📋 कॉपी करें</button>
                 </div>
-                <pre id="textDraftCompliance_${task.id}" style="font-size:11.5px; color:var(--text-main); background:rgba(0,0,0,0.2); padding:10px; border-radius:6px; white-space:pre-wrap; font-family:inherit; line-height:1.6; margin:0;">${task.draft_compliance_response}</pre>
+                <pre id="textDraftCompliance_${escapeHtml(task.id)}" style="font-size:11.5px; color:var(--text-main); background:rgba(0,0,0,0.2); padding:10px; border-radius:6px; white-space:pre-wrap; font-family:inherit; line-height:1.6; margin:0;">${escapeHtml(task.draft_compliance_response)}</pre>
             </div>
             ` : `
             <div style="margin-bottom:16px; text-align:right;">
-                <button type="button" class="btn btn-sm btn-secondary" onclick="generateDraftCompliance('${task.id}')" id="btnGenDraft_${task.id}" style="font-size:11.5px;">
+                <button type="button" class="btn btn-sm btn-secondary" data-sv-action="gen-draft" data-sv-id="${escapeHtml(task.id)}" id="btnGenDraft_${escapeHtml(task.id)}" style="font-size:11.5px;">
                     🤖 Gemini AI से पालन प्रतिवेदन ड्राफ्ट तैयार करवाएं
                 </button>
             </div>
@@ -3255,18 +3338,18 @@ async function viewTaskDetails(taskId) {
             ${task.compliance_remarks ? `
             <div style="background:rgba(16,185,129,0.06); border:1px solid rgba(16,185,129,0.2); border-radius:8px; padding:12px;">
                 <div style="font-size:11px; font-weight:600; color:#10b981;">अनुपालन टिप्पणी / पालन प्रतिवेदन स्थिति:</div>
-                <div style="font-size:12.5px; color:var(--text-main); margin-top:4px;">${task.compliance_remarks}</div>
+                <div style="font-size:12.5px; color:var(--text-main); margin-top:4px;">${escapeHtml(task.compliance_remarks)}</div>
             </div>
             ` : ''}
         `;
 
-        const linkUrl = task.source_email_url || `https://mail.google.com/mail/u/0/#inbox/${task.gmail_message_id}`;
+        const safeLinkUrl = _svSafeHttpUrl(task.source_email_url || `https://mail.google.com/mail/u/0/#inbox/${encodeURIComponent(task.gmail_message_id || '')}`) || 'https://mail.google.com/mail/u/0/#inbox';
         document.getElementById('taskDetailEmailLinkContainer').innerHTML = `
             <div style="display:flex; gap:8px; align-items:center; flex-wrap:wrap;">
-                <a href="${linkUrl}" target="_blank" class="btn btn-primary btn-sm" style="text-decoration:none; display:inline-flex; align-items:center; gap:6px;">
+                <a href="${escapeHtml(safeLinkUrl)}" target="_blank" rel="noopener noreferrer" class="btn btn-primary btn-sm" style="text-decoration:none; display:inline-flex; align-items:center; gap:6px;">
                     📨 Gmail में मूल पत्र खोलें (Open Email)
                 </a>
-                <button type="button" class="btn btn-secondary btn-sm" onclick="reanalyzeSingleTask('${task.id}')" style="display:inline-flex; align-items:center; gap:4px; color:#818cf8; border-color:rgba(99,102,241,0.4); background:rgba(99,102,241,0.08); font-weight:600;" title="इस आदेश का AI द्वारा पुनः विश्लेषण करें">
+                <button type="button" class="btn btn-secondary btn-sm" data-sv-action="reanalyze-task" data-sv-id="${escapeHtml(task.id)}" style="display:inline-flex; align-items:center; gap:4px; color:#818cf8; border-color:rgba(99,102,241,0.4); background:rgba(99,102,241,0.08); font-weight:600;" title="इस आदेश का AI द्वारा पुनः विश्लेषण करें">
                     🤖 AI पुनः विश्लेषण (Re-analyze)
                 </button>
             </div>
@@ -3305,10 +3388,10 @@ async function generateDraftCompliance(taskId) {
         btn.innerText = '⏳ AI द्वारा तैयार हो रहा है...';
     }
     try {
-        const res = await fetch(`/api/tasks/${taskId}/draft-compliance`);
+        const res = await fetch(`/api/tasks/${encodeURIComponent(taskId)}/draft-compliance`);
         const data = await res.json();
         if (data.success && data.task) {
-            await openTaskDetailModal(taskId);
+            await viewTaskDetails(taskId);
         } else {
             alert('ड्राफ्ट तैयार करने में विफल: ' + (data.error || 'अज्ञात त्रुटि'));
             if (btn) btn.disabled = false;
@@ -3475,10 +3558,10 @@ async function saveSyncSettings() {
         }
     } catch (e) {
         if (btn) {
-            btn.innerHTML = '❌ त्रुटि: ' + e.message;
+            btn.textContent = '❌ त्रुटि: ' + e.message;
             btn.style.background = '#ef4444';
             setTimeout(() => {
-                btn.innerHTML = '💾 सेटिंग्स सुरक्षित करें';
+                btn.textContent = '💾 सेटिंग्स सुरक्षित करें';
                 btn.style.background = '';
                 btn.disabled = false;
             }, 3000);
@@ -3801,8 +3884,11 @@ async function openGmailStatusModal(initialTab = null) {
                 badge.textContent = `असंरचित (Setup Required)`;
             }
         }
-        if (txtKey && !txtKey.value && geminiData.maskedKey) {
-            txtKey.value = geminiData.maskedKey;
+        if (txtKey) {
+            txtKey.value = '';
+            txtKey.placeholder = geminiData.maskedKey
+                ? `संरचित: ${geminiData.maskedKey} (बदलने हेतु नई Key दर्ज करें)`
+                : 'Google AI Studio से प्राप्त Gemini API Key दर्ज करें';
         }
 
         // Groq AI Status badge & key input
@@ -3830,8 +3916,11 @@ async function openGmailStatusModal(initialTab = null) {
                 groqBadge.textContent = `असंरचित (Setup Required)`;
             }
         }
-        if (txtGroqKey && !txtGroqKey.value && groqData.maskedKey) {
-            txtGroqKey.value = groqData.maskedKey;
+        if (txtGroqKey) {
+            txtGroqKey.value = '';
+            txtGroqKey.placeholder = groqData.maskedKey
+                ? `संरचित: ${groqData.maskedKey} (बदलने हेतु नई Key दर्ज करें)`
+                : 'Groq Console (console.groq.com) से प्राप्त Key दर्ज करें';
         }
 
         // 2. AI Pipeline Header Pill (Dual AI Awareness)
@@ -3934,7 +4023,7 @@ async function openGmailStatusModal(initialTab = null) {
         if (data.connected && data.account) {
             if (dot) dot.style.background = '#10b981';
             if (heading) heading.textContent = `सक्रिय एवं अधिकृत: ${data.account.displayName || data.account.email}`;
-            if (emailEl) emailEl.innerHTML = `<strong>${data.account.email}</strong> (${data.account.accountType === 'gmail_workspace' ? 'Google Workspace' : 'Standard Gmail'})<br><span style="color:#10b981; font-weight:600;">● शासकीय ईमेल संबद्ध एवं सक्रिय</span> · कनेक्टेड: ${new Date(data.account.connectedAt).toLocaleDateString('hi-IN')}`;
+            if (emailEl) emailEl.innerHTML = `<strong>${escapeHtml(data.account.email)}</strong> (${data.account.accountType === 'gmail_workspace' ? 'Google Workspace' : 'Standard Gmail'})<br><span style="color:#10b981; font-weight:600;">● शासकीय ईमेल संबद्ध एवं सक्रिय</span> · कनेक्टेड: ${escapeHtml(new Date(data.account.connectedAt).toLocaleDateString('hi-IN'))}`;
             if (btnDisconnect) btnDisconnect.style.display = 'inline-block';
             if (txtEmail) txtEmail.value = data.account.email;
             if (txtAppEmail) txtAppEmail.value = data.account.email;
@@ -4061,6 +4150,7 @@ async function saveGoogleOAuthCredentials() {
         const data = await res.json();
 
         if (data.success) {
+            if (secretInput) secretInput.value = '';
             alert('✅ Google OAuth 2.0 क्रेडेंशियल सुरक्षित कर दिए गए हैं!\n\nअब आपको Google Sign-In पृष्ठ पर पुनर्निर्देशित किया जा रहा है...');
             if (data.url) {
                 window.location.href = data.url;
@@ -4117,6 +4207,7 @@ async function linkWithAppPassword() {
         });
         const data = await res.json();
         if (data.success) {
+            if (pwInput) pwInput.value = '';
             alert(`✅ Google App Password सुरक्षित हो गया एवं शासकीय ईमेल "${email}" सफलतापूर्वक लिंक हो गया!`);
             await openGmailStatusModal();
             await loadSupervisionTasks();
@@ -4148,6 +4239,8 @@ async function initiateGmailConnect() {
         alert('सर्वर त्रुटि: ' + err.message);
     }
 }
+
+
 
 async function disconnectGmailAccount() {
     if (!confirm('क्या आप शासकीय Gmail खाते का अधिकृत कनेक्शन विच्छेद करना चाहते हैं?')) return;
@@ -4227,8 +4320,8 @@ async function testGeminiConnectionUI() {
 async function saveGeminiApiKeyUI() {
     const input = document.getElementById('txtGeminiApiKey');
     const apiKey = input ? input.value.trim() : '';
-    if (!apiKey) {
-        alert('कृपया वैध Gemini API Key प्रविष्ट करें।');
+    if (!apiKey || /^[•*]+$/.test(apiKey) || apiKey.includes('••')) {
+        alert('कृपया वैध नई Gemini API Key प्रविष्ट करें (मास्क्ड मान नहीं)।');
         if (input) input.focus();
         return;
     }
@@ -4247,6 +4340,7 @@ async function saveGeminiApiKeyUI() {
         });
         const data = await res.json();
         if (data.success) {
+            if (input) input.value = '';
             alert(`🎉 ${data.message}\n\nसक्रिय मॉडल: ${data.model}\nअब आने वाले सभी शासकीय ईमेल का विश्लेषण Gemini AI द्वारा स्वचालित होगा!`);
             await openGmailStatusModal();
         } else {
@@ -4295,8 +4389,8 @@ async function testGroqConnectionUI() {
 async function saveGroqApiKeyUI() {
     const input = document.getElementById('txtGroqApiKey');
     const apiKey = input ? input.value.trim() : '';
-    if (!apiKey) {
-        alert('कृपया वैध Groq Cloud API Key प्रविष्ट करें (उदा. gsk_...)।');
+    if (!apiKey || /^[•*]+$/.test(apiKey) || apiKey.includes('••')) {
+        alert('कृपया वैध नई Groq Cloud API Key प्रविष्ट करें (उदा. gsk_..., मास्क्ड मान नहीं)।');
         if (input) input.focus();
         return;
     }
@@ -4315,6 +4409,7 @@ async function saveGroqApiKeyUI() {
         });
         const data = await res.json();
         if (data.success) {
+            if (input) input.value = '';
             alert(`🎉 ${data.message}\n\nसक्रिय मॉडल: ${data.model}\nअब Gemini अनुपलब्ध होने पर Groq LPU (~700ms) द्वारा स्वतः अति-तीव्र विश्लेषण होगा!`);
             await openGmailStatusModal();
             await updateGeminiBadges();
@@ -4384,13 +4479,13 @@ async function triggerEmailAiAnalysis() {
 async function reanalyzeSingleTask(taskId) {
     if (!confirm('क्या आप इस शासकीय आदेश का AI इंजन (Gemini/Groq) द्वारा गहन पुनः विश्लेषण करना चाहते हैं?')) return;
     try {
-        const res = await fetch(`/api/tasks/${taskId}/reanalyze`, { method: 'POST' });
+        const res = await fetch(`/api/tasks/${encodeURIComponent(taskId)}/reanalyze`, { method: 'POST' });
         const data = await res.json();
         if (data.success) {
             alert(`✅ आदेश ${taskId} का AI विश्लेषण पूर्ण!\n\n• मॉडल: ${data.modelUsed || 'AI'}\n• प्राथमिकता: ${data.task.priority}\n• शाखा: ${data.task.assigned_section}\n• संदर्भ क्र.: ${data.task.letter_ref_no}`);
             await loadSupervisionTasks();
             if (document.getElementById('modalTaskDetail')?.classList.contains('open')) {
-                await openTaskDetailModal(taskId);
+                await viewTaskDetails(taskId);
             }
         } else {
             alert('AI विश्लेषण विफल: ' + (data.error || 'अज्ञात त्रुटि'));
@@ -4398,6 +4493,374 @@ async function reanalyzeSingleTask(taskId) {
     } catch (err) {
         alert('सर्वर त्रुटि: ' + err.message);
     }
+}
+
+// ══════════════════════════════════════════════════════════════
+// PDS LIFTING & DISTRIBUTION SUPERVISION SOP (20932 / 07.12.2026)
+// ══════════════════════════════════════════════════════════════
+
+const PDS_SOP_20932_POINTS = [
+    {
+        no: 1,
+        title: 'आगामी 3 माह का स्टॉक आकलन एवं CSMS / भौतिक अंतर सुधार',
+        window: 'मासिक पूर्व-तैयारी (सतत)',
+        directive: 'प्रत्येक प्रदायकेन्द्र पर आगामी 3 माह के आवंटन अनुसार खाद्यान्न की उपलब्धता सुनिश्चित करना। CSMS पोर्टल एवं वास्तविक भंडारित मात्रा में अंतर होने पर क्षेत्रीय WLC से संपर्क कर सुधार कराना।',
+        dmRole: 'प्रदायकेन्द्र-वार 3 माह के आवंटन बनाम उपलब्ध स्कंध का सत्यापन करना तथा CSMS व वास्तविक स्टॉक के अंतर की सूचना क्षेत्रीय WLC / क्षेत्रीय कार्यालय को प्रेषित कर सुधार कराना।',
+        rmRole: 'संभाग के समस्त जिलों के प्रत्येक प्रदायकेन्द्र पर 3 माह के आवंटन अनुसार उपलब्धता की समीक्षा करना एवं CSMS पोर्टल व वास्तविक स्टॉक के अंतर को क्षेत्रीय WLC से समन्वय कर सुधार कराना।',
+        metricLabel: 'CSMS बनाम भौतिक अंतर मात्रा (Qt / MT)',
+        metricField: 'csms_discrepancy_qty',
+        metricType: 'number'
+    },
+    {
+        no: 2,
+        title: 'माह की 1 से 5 तारीख तक 3 माह की कमी की मांग प्रेषण',
+        window: 'प्रत्येक माह की 1 से 5 तारीख',
+        directive: 'आगामी 3 माह के आवंटन अनुसार कमी वाले जिलों/प्रदायकेन्द्रों की मांग कारपोरेशन मुख्यालय वितरण शाखा को अनिवार्यतः माह की 1 से 5 तारीख तक प्रेषित करना (उदा. जन.–मार्च 2027 हेतु 1–5 दिसम्बर 2026)।',
+        dmRole: 'जिले के प्रत्येक प्रदायकेन्द्र की आगामी 3 माह की कमी की गणना कर समय-सीमा से पूर्व क्षेत्रीय कार्यालय एवं मुख्यालय वितरण शाखा हेतु मांग तैयार कर प्रेषित करना।',
+        rmRole: 'संभाग के कमी वाले जिलों से प्रदायकेन्द्र-वार मांग संकलित कर माह की 1 से 5 तारीख के भीतर अनिवार्यतः कारपोरेशन मुख्यालय वितरण शाखा को प्रेषित करना।',
+        metricLabel: 'कमी मांग पत्र समय पर प्रेषित?',
+        metricField: 'deficit_demand_sent',
+        metricType: 'checkbox'
+    },
+    {
+        no: 3,
+        title: 'माह की 6 से 10 तारीख तक अंतर-जिला परिवहन आदेश अनुसरण',
+        window: 'प्रत्येक माह की 6 से 10 तारीख',
+        directive: 'मुख्यालय वितरण शाखा द्वारा प्रेषित मांग के आधार पर माह की 6 से 10 तारीख तक आवश्यकता आकलन कर अंतर-जिला परिवहन आदेश जारी किए जाएंगे।',
+        dmRole: 'जारी अंतर-जिला परिवहन आदेशों की प्रति प्राप्त कर प्रेषण/प्राप्ति हेतु प्रदायकेन्द्र प्रभारियों एवं परिवहनकर्ताओं को तत्काल कार्ययोजना आवंटित करना।',
+        rmRole: 'मुख्यालय द्वारा 6 से 10 तारीख के बीच जारी अंतर-जिला परिवहन आदेशों की संभागीय मॉनिटरिंग एवं समयबद्ध उठाव सुनिश्चित करना।',
+        metricLabel: 'परिवहन आदेश समीक्षा / संख्या',
+        metricField: 'transporter_action_count',
+        metricType: 'number'
+    },
+    {
+        no: 4,
+        title: 'जिले के भीतर परिवहन, 13 माह अन्नदूत उपलब्धता एवं FIFO पद्धति',
+        window: 'सतत एवं उपार्जन अवधि',
+        directive: 'मुख्यमंत्री अन्नदूत योजना अंतर्गत 13 माह की खाद्यान्न उपलब्धता सुनिश्चित करते हुए FIFO पद्धति से पीडीएस आरक्षित खाद्यान्न का एक प्रदायकेन्द्र से दूसरे प्रदायकेन्द्र में परिवहन एवं 13 माह आवश्यकतानुसार उपार्जन अवधि में भंडारण।',
+        dmRole: 'जिले के प्रदायकेन्द्रों में FIFO पद्धति से स्कंध रोटेशन, 13 माह की आवश्यकता अनुसार भंडारण एवं अंतर-केन्द्र परिवहन हेतु प्रस्ताव/क्रियान्वयन सुनिश्चित करना।',
+        rmRole: 'संभागान्तर्गत किसी एक जिले के एक प्रदायकेन्द्र से दूसरे प्रदायकेन्द्र पर खाद्यान्न प्रेषण की स्वीकृति प्रदान कर 13 माह की उपलब्धता एवं FIFO अनुपालन सुनिश्चित कराना।',
+        metricLabel: '13 माह / FIFO पद्धति अनुपालन पूर्ण?',
+        metricField: 'intra_district_fifo_ok',
+        metricType: 'checkbox'
+    },
+    {
+        no: 5,
+        title: 'मुख्यालय परिवहन आदेश विरुद्ध CSMS पर प्रेषित/प्राप्त प्रविष्टि निगरानी',
+        window: 'नियमित (साप्ताहिक / पाक्षिक)',
+        directive: 'संभागान्तर्गत व अन्य संभाग के जिलों से प्रेषित मात्रा की प्राप्ति की पुष्टि CSMS पोर्टल पर ऑनलाइन प्रविष्टि के आधार पर करना; प्रविष्टि लंबित होने पर तत्काल पूर्ण कराना।',
+        dmRole: 'प्रदायकेन्द्रों से प्रेषित एवं अन्य जिलों से प्राप्त संपूर्ण खाद्यान्न मात्रा की शत-प्रतिशत ऑनलाइन प्रविष्टि CSMS पोर्टल पर समय-सीमा में दर्ज कराना।',
+        rmRole: 'मुख्यालय आदेश विरुद्ध प्रेषित व प्राप्त मात्रा का CSMS ऑनलाइन प्रविष्टियों से नियमित पर्यवेक्षण करना एवं लंबित प्रविष्टियां संबंधित जिलों से पूर्ण कराना।',
+        metricLabel: 'लंबित CSMS प्रविष्टि / अंतर (यदि कोई हो)',
+        metricField: 'csms_discrepancy_qty',
+        metricType: 'number'
+    },
+    {
+        no: 6,
+        title: 'न्यूनतम दूरी/व्यय रूटिंग एवं स्टेक चयन समिति गुणवत्ता निरीक्षण',
+        window: 'प्रत्येक अंतर-जिला प्रेषण पूर्व',
+        directive: 'प्रेषणकर्ता जिले द्वारा न्यूनतम दूरी एवं न्यूनतम व्यय का पालन, स्टेक चयन, स्टेक चयन समिति द्वारा गुणवत्ता निरीक्षण एवं केवल निर्धारित मानक के खाद्यान्न का ही अंतर-जिला परिवहन।',
+        dmRole: 'प्रेषण से पूर्व स्टेक चयन समिति से गुणवत्ता निरीक्षण कराना, मानक स्कंध ही भेजना तथा न्यूनतम दूरी/व्यय रूटिंग का अभिलेख संधारित करना।',
+        rmRole: 'प्रेषणकर्ता जिलों में स्टेक चयन समिति के गुणवत्ता प्रमाणन एवं न्यूनतम व्यय रूटिंग की समीक्षा कर प्राप्तकर्ता जिलों में गुणवत्ता विवाद शून्य रखना।',
+        metricLabel: 'स्टेक चयन गुणवत्ता निरीक्षण पूर्ण?',
+        metricField: 'stack_quality_ok',
+        metricType: 'checkbox'
+    },
+    {
+        no: 7,
+        title: 'संभागान्तर्गत जिलों की मासिक समीक्षा एवं कार्यवाही विवरण प्रेषण',
+        window: 'माह में एक बार (मासिक समीक्षा)',
+        directive: 'क्षेत्रीय प्रबंधक द्वारा प्रतिमाह संभागान्तर्गत जिलों की मासिक समीक्षा कर जिलेवार प्रेषित एवं प्राप्त खाद्यान्न की पुष्टि कराना और समीक्षा बैठक का कार्यवाही विवरण मुख्यालय भेजना।',
+        dmRole: 'जिलावार प्रेषित व प्राप्त खाद्यान्न के अद्यतन आंकड़ों व CSMS सत्यापन रिपोर्ट सहित क्षेत्रीय प्रबंधक की मासिक समीक्षा बैठक में उपस्थित होना।',
+        rmRole: 'संभागान्तर्गत जिलों की मासिक समीक्षा बैठक आयोजित कर प्रेषित/प्राप्त खाद्यान्न की पुष्टि करना एवं बैठक का कार्यवाही विवरण मुख्यालय भोपाल को भेजना।',
+        metricLabel: 'समीक्षा बिंदु / अनुवर्ती संख्या',
+        metricField: 'transporter_action_count',
+        metricType: 'number'
+    },
+    {
+        no: 8,
+        title: 'समय-सीमा में प्रेषण न करने पर जिला प्रबंधक कार्यवाही व अवधि विस्तार',
+        window: 'आवश्यकतानुसार (विलंब स्थिति में)',
+        directive: 'प्रेषणकर्ता जिले द्वारा समय-सीमा में प्रेषण न करने पर संबंधित जिला प्रबंधक के विरुद्ध नियमानुसार कार्यवाही प्रस्तावित करना; विशेष परिस्थिति में अवधि विस्तार अनुरोध पर स्पष्टीकरण/अभिमत सहित मुख्यालय भेजना।',
+        dmRole: 'अवधि पूर्ण होने से पूर्व परिवहन पूर्ण कराना; अपरिहार्य परिस्थिति में औचित्य/स्पष्टीकरण सहित समय-सीमा विस्तार अनुरोध क्षेत्रीय कार्यालय को प्रस्तुत करना।',
+        rmRole: 'निर्धारित समय में प्रेषण न होने पर संबंधित जिला प्रबंधक के विरुद्ध कार्यवाही प्रस्तावित करना अथवा अवधि विस्तार अनुरोध पर अभिमत सहित मुख्यालय अग्रेषित करना।',
+        metricLabel: 'प्रस्तावित / अग्रेषित प्रकरण संख्या',
+        metricField: 'transporter_action_count',
+        metricType: 'number'
+    },
+    {
+        no: 9,
+        title: 'विलंबित परिवहनकर्ता के विरुद्ध की गई कार्यवाही की समीक्षा',
+        window: 'परिवहन अवधि समाप्ति उपरांत',
+        directive: 'मुख्यालय परिवहन आदेश विरुद्ध समय-सीमा में परिवहन न करने पर जिला प्रबंधक द्वारा परिवहनकर्ता पर की गई कार्यवाही की समीक्षा; DM द्वारा कार्यवाही न करने पर RM द्वारा अपने स्तर से कार्यवाही।',
+        dmRole: 'डिफॉल्टर परिवहनकर्ताओं को नोटिस, पेनाल्टी अथवा अनुबंध शर्तों के अधीन समयबद्ध कार्यवाही कर उसका विवरण क्षेत्रीय कार्यालय को अवगत कराना।',
+        rmRole: 'जिला प्रबंधक द्वारा परिवहनकर्ता पर की गई कार्यवाही की समीक्षा करना; DM द्वारा कार्यवाही न किए जाने की दशा में प्रदत्त अधिकारों के अंतर्गत स्वयं कार्यवाही करना।',
+        metricLabel: 'परिवहनकर्ताओं पर की गई कार्यवाही संख्या',
+        metricField: 'transporter_action_count',
+        metricType: 'number'
+    }
+];
+
+let currentSopRecords = [];
+
+function onSopRoleChange() {
+    const roleEl = document.getElementById('sopRoleSelector');
+    if (roleEl && (roleEl.value === 'dm' || roleEl.value === 'rm')) {
+        setSupervisionMode(roleEl.value);
+    } else {
+        loadPdsSopProgress();
+    }
+}
+
+async function loadPdsSopProgress() {
+    const monthEl = document.getElementById('sopCycleMonth');
+    const roleEl = document.getElementById('sopRoleSelector');
+    const now = new Date();
+    const cycleMonth = (monthEl && monthEl.value) ? monthEl.value : `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`;
+    const roleLevel = (roleEl && roleEl.value) ? roleEl.value : (SupervState.mode || 'dm');
+
+    try {
+        const res = await fetch(`/api/supervision/pds-sop?month=${encodeURIComponent(cycleMonth)}&role=${encodeURIComponent(roleLevel)}`);
+        const contentType = res.headers.get('content-type') || '';
+        if (!contentType.includes('application/json')) {
+            throw new Error(`सर्वर से JSON के स्थान पर HTML प्राप्त हुआ (HTTP ${res.status})। कृपया सर्वर पुनः प्रारंभ करें।`);
+        }
+        const data = await res.json();
+        if (!res.ok || !data.success) {
+            throw new Error(data.error || `HTTP ${res.status}`);
+        }
+        currentSopRecords = (data && data.records) ? data.records : [];
+        renderPdsSopView(cycleMonth, roleLevel, currentSopRecords);
+    } catch (err) {
+        console.error('Error loading PDS SOP 20932:', err);
+        const cont = document.getElementById('pdsSopContainer');
+        if (cont) cont.innerHTML = `<div style="color:var(--superv-danger); padding:16px;">SOP डेटा लोड करने में त्रुटि: ${escapeHtml(err.message)}</div>`;
+    }
+}
+
+function renderPdsSopView(cycleMonth, roleLevel, records) {
+    const recordMap = {};
+    (records || []).forEach(r => { recordMap[Number(r.point_no)] = r; });
+
+    let completed = 0, inProgress = 0, escalated = 0, pending = 0;
+    PDS_SOP_20932_POINTS.forEach(pt => {
+        const rec = recordMap[pt.no];
+        const st = rec ? rec.status : 'PENDING';
+        if (st === 'COMPLETED') completed++;
+        else if (st === 'IN_PROGRESS') inProgress++;
+        else if (st === 'ESCALATED') escalated++;
+        else pending++;
+    });
+
+    const kpiEl = document.getElementById('sopKpiSummary');
+    if (kpiEl) {
+        kpiEl.innerHTML = `
+            <div class="superv-kpi-card" style="padding:12px 16px;">
+                <div class="superv-kpi-label">कुल SOP बिंदु (${escapeHtml(cycleMonth)})</div>
+                <div class="superv-kpi-value">9</div>
+            </div>
+            <div class="superv-kpi-card" style="padding:12px 16px; border-left:3px solid var(--superv-success);">
+                <div class="superv-kpi-label">पूर्ण (Completed)</div>
+                <div class="superv-kpi-value" style="color:var(--superv-success);">${completed} / 9</div>
+            </div>
+            <div class="superv-kpi-card" style="padding:12px 16px; border-left:3px solid var(--superv-warning);">
+                <div class="superv-kpi-label">प्रगतिरत / लंबित</div>
+                <div class="superv-kpi-value" style="color:var(--superv-warning);">${inProgress + pending}</div>
+            </div>
+            <div class="superv-kpi-card" style="padding:12px 16px; border-left:3px solid var(--superv-danger);">
+                <div class="superv-kpi-label">कार्यवाही प्रस्तावित</div>
+                <div class="superv-kpi-value" style="color:var(--superv-danger);">${escalated}</div>
+            </div>
+        `;
+    }
+
+    const cont = document.getElementById('pdsSopContainer');
+    if (!cont) return;
+
+    const todayStr = new Date().toISOString().split('T')[0];
+    cont.innerHTML = PDS_SOP_20932_POINTS.map(pt => {
+        const rec = recordMap[pt.no] || {};
+        const status = rec.status || 'PENDING';
+        const actionDate = rec.action_date || todayStr;
+        const remarks = rec.remarks || '';
+        const metricVal = rec[pt.metricField] ?? 0;
+
+        const borderColor = status === 'COMPLETED' ? 'var(--superv-success)'
+            : status === 'ESCALATED' ? 'var(--superv-danger)'
+            : status === 'IN_PROGRESS' ? 'var(--superv-accent)'
+            : 'var(--border)';
+
+        const activeRoleDesc = roleLevel === 'rm' ? pt.rmRole : pt.dmRole;
+        const secondaryRoleDesc = roleLevel === 'rm' ? pt.dmRole : pt.rmRole;
+        const activeRoleBadge = roleLevel === 'rm' ? '🏛️ क्षेत्रीय प्रबंधक (RM) दायित्व' : '🏢 जिला प्रबंधक (DM) दायित्व';
+        const secondaryRoleLabel = roleLevel === 'rm' ? 'जिला स्तर (DM) समन्वय:' : 'संभागीय स्तर (RM) पर्यवेक्षण:';
+
+        const metricControl = pt.metricType === 'checkbox'
+            ? `<label style="display:flex; align-items:center; gap:8px; font-size:12px; cursor:pointer; color:var(--text-main);">
+                    <input type="checkbox" id="sop_metric_${pt.no}" ${Number(metricVal) ? 'checked' : ''} style="width:16px; height:16px;">
+                    <span>${escapeHtml(pt.metricLabel)}</span>
+               </label>`
+            : `<div style="display:flex; flex-direction:column; gap:4px;">
+                    <label style="font-size:11px; color:var(--text-muted);">${escapeHtml(pt.metricLabel)}</label>
+                    <input type="number" step="0.01" id="sop_metric_${pt.no}" class="form-control" value="${Number(metricVal) || 0}" style="padding:6px 10px; font-size:12px;">
+               </div>`;
+
+        return `
+            <div style="background:var(--surface); border:1px solid var(--border); border-left:4px solid ${borderColor}; border-radius:10px; padding:16px;">
+                <div style="display:flex; justify-content:space-between; align-items:flex-start; flex-wrap:wrap; gap:10px; margin-bottom:10px;">
+                    <div>
+                        <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
+                            <span class="badge" style="background:rgba(14,165,233,0.15); color:#38bdf8;">बिंदु 0${pt.no}</span>
+                            <strong style="font-size:14px; color:var(--text-main);">${escapeHtml(pt.title)}</strong>
+                        </div>
+                        <div style="font-size:11px; color:var(--superv-warning); margin-top:4px;">⏰ समय-सीमा: ${escapeHtml(pt.window)}</div>
+                    </div>
+                    <span class="badge" style="font-size:11px;">${activeRoleBadge}</span>
+                </div>
+
+                <div style="font-size:12.5px; color:var(--text-main); background:rgba(255,255,255,0.03); border-radius:8px; padding:10px 12px; margin-bottom:10px; line-height:1.5;">
+                    <div><strong>प्रमुख कार्य (${roleLevel === 'rm' ? 'RM' : 'DM'}):</strong> ${escapeHtml(activeRoleDesc)}</div>
+                    <div style="color:var(--text-muted); font-size:11.5px; margin-top:4px;"><strong>${secondaryRoleLabel}</strong> ${escapeHtml(secondaryRoleDesc)}</div>
+                </div>
+
+                <div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(170px, 1fr)); gap:10px; align-items:end;">
+                    <div style="display:flex; flex-direction:column; gap:4px;">
+                        <label style="font-size:11px; color:var(--text-muted);">स्थिति (Status)</label>
+                        <select id="sop_status_${pt.no}" class="form-control" style="padding:6px 10px; font-size:12px;">
+                            <option value="PENDING" ${status === 'PENDING' ? 'selected' : ''}>⏳ लंबित (Pending)</option>
+                            <option value="IN_PROGRESS" ${status === 'IN_PROGRESS' ? 'selected' : ''}>🔄 प्रगतिरत (In Progress)</option>
+                            <option value="COMPLETED" ${status === 'COMPLETED' ? 'selected' : ''}>✅ पूर्ण (Completed)</option>
+                            <option value="ESCALATED" ${status === 'ESCALATED' ? 'selected' : ''}>⚠️ कार्यवाही प्रस्तावित (Escalated)</option>
+                        </select>
+                    </div>
+                    <div style="display:flex; flex-direction:column; gap:4px;">
+                        <label style="font-size:11px; color:var(--text-muted);">कार्यवाही दिनांक</label>
+                        <input type="date" id="sop_date_${pt.no}" class="form-control" value="${escapeHtml(actionDate)}" style="padding:6px 10px; font-size:12px;">
+                    </div>
+                    <div>${metricControl}</div>
+                    <div style="display:flex; flex-direction:column; gap:4px;">
+                        <label style="font-size:11px; color:var(--text-muted);">टीप / प्रमाण संदर्भ (Remarks)</label>
+                        <input type="text" id="sop_remarks_${pt.no}" class="form-control" placeholder="पत्र क्र. / CSMS / WLC विवरण..." value="${escapeHtml(remarks)}" style="padding:6px 10px; font-size:12px;">
+                    </div>
+                    <div style="display:flex; justify-content:flex-end;">
+                        <button class="btn btn-primary btn-sm" onclick="savePdsSopPoint(${pt.no})" style="width:100%;">💾 सहेजें</button>
+                    </div>
+                </div>
+            </div>
+        `;
+    }).join('');
+}
+
+async function savePdsSopPoint(pointNo) {
+    const pt = PDS_SOP_20932_POINTS.find(p => p.no === pointNo);
+    if (!pt) return;
+
+    const monthEl = document.getElementById('sopCycleMonth');
+    const roleEl = document.getElementById('sopRoleSelector');
+    const cycleMonth = (monthEl && monthEl.value) ? monthEl.value : new Date().toISOString().slice(0, 7);
+    const roleLevel = (roleEl && roleEl.value) ? roleEl.value : (SupervState.mode || 'dm');
+
+    const status = document.getElementById(`sop_status_${pointNo}`)?.value || 'PENDING';
+    const actionDate = document.getElementById(`sop_date_${pointNo}`)?.value || '';
+    const remarks = document.getElementById(`sop_remarks_${pointNo}`)?.value || '';
+    const metricEl = document.getElementById(`sop_metric_${pointNo}`);
+
+    const payload = {
+        cycle_month: cycleMonth,
+        role_level: roleLevel,
+        point_no: pointNo,
+        status,
+        action_date: actionDate,
+        remarks
+    };
+    if (metricEl) {
+        payload[pt.metricField] = pt.metricType === 'checkbox' ? (metricEl.checked ? 1 : 0) : (parseFloat(metricEl.value) || 0);
+    }
+
+    try {
+        const res = await fetch('/api/supervision/pds-sop', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(payload)
+        });
+        const data = await res.json();
+        if (!res.ok || !data.success) {
+            throw new Error(data.error || 'Failed to save SOP status');
+        }
+        await loadPdsSopProgress();
+        if (typeof showToast === 'function') {
+            showToast(`✅ SOP बिंदु 0${pointNo} (${roleLevel.toUpperCase()}) सफलतापूर्वक सहेजा गया।`, 'success', 3000);
+        }
+    } catch (err) {
+        console.error('Error saving SOP point:', err);
+        alert('सहेजने में त्रुटि: ' + err.message);
+    }
+}
+
+function printPdsSopReport() {
+    const monthEl = document.getElementById('sopCycleMonth');
+    const roleEl = document.getElementById('sopRoleSelector');
+    const cycleMonth = (monthEl && monthEl.value) ? monthEl.value : new Date().toISOString().slice(0, 7);
+    const roleLevel = (roleEl && roleEl.value) ? roleEl.value : (SupervState.mode || 'dm');
+    const roleTitle = roleLevel === 'rm' ? 'क्षेत्रीय प्रबंधक (RM — संभागीय समीक्षा)' : 'जिला प्रबंधक (DM — जिला कार्यालय बैतूल)';
+
+    const recordMap = {};
+    (currentSopRecords || []).forEach(r => { recordMap[Number(r.point_no)] = r; });
+
+    const statusLabels = {
+        COMPLETED: 'पूर्ण',
+        IN_PROGRESS: 'प्रगतिरत',
+        ESCALATED: 'कार्यवाही प्रस्तावित',
+        PENDING: 'लंबित'
+    };
+
+    const rowsHtml = PDS_SOP_20932_POINTS.map(pt => {
+        const rec = recordMap[pt.no] || {};
+        const stLabel = statusLabels[rec.status || 'PENDING'] || 'लंबित';
+        const roleDesc = roleLevel === 'rm' ? pt.rmRole : pt.dmRole;
+        return `
+            <tr>
+                <td style="text-align:center;">0${pt.no}</td>
+                <td><strong>${escapeHtml(pt.title)}</strong><br><span style="font-size:10px; color:#444;">${escapeHtml(roleDesc)}</span></td>
+                <td>${escapeHtml(pt.window)}</td>
+                <td style="text-align:center; font-weight:700;">${escapeHtml(stLabel)}</td>
+                <td style="text-align:center;">${escapeHtml(rec.action_date || '-')}</td>
+                <td>${escapeHtml(rec.remarks || '-')}</td>
+            </tr>
+        `;
+    }).join('');
+
+    const printArea = document.getElementById('printableReportArea');
+    if (!printArea) return;
+
+    printArea.innerHTML = `
+        <div class="official-print-document">
+            <div class="official-header">
+                <h2>मध्य प्रदेश स्टेट सिविल सप्लाईज कार्पोरेशन लिमिटेड</h2>
+                <h3>${escapeHtml(roleTitle)}</h3>
+                <p>सार्वजनिक वितरण प्रणाली खाद्यान्न उठाव एवं वितरण पर्यवेक्षण SOP प्रतिवेदन</p>
+                <p style="font-size:11px;">संदर्भ: मुख्यालय भोपाल पत्र क्रमांक/वितरण/20932/2026-27/494 दिनांक 07.12.2026 | माह: ${escapeHtml(cycleMonth)}</p>
+            </div>
+            <table class="official-table" style="margin-top:10px;">
+                <thead>
+                    <tr>
+                        <th style="width:5%;">क्र.</th>
+                        <th style="width:36%;">SOP निर्देश एवं उत्तरदायित्व</th>
+                        <th style="width:16%;">समय-सीमा</th>
+                        <th style="width:11%;">स्थिति</th>
+                        <th style="width:11%;">दिनांक</th>
+                        <th style="width:21%;">टीप / विवरण</th>
+                    </tr>
+                </thead>
+                <tbody>${rowsHtml}</tbody>
+            </table>
+            <div style="display:flex; justify-content:space-between; margin-top:36px; font-size:12px;">
+                <div>दिनांक: ${new Date().toLocaleDateString('en-GB')}</div>
+                <div style="text-align:center;"><strong>${roleLevel === 'rm' ? 'क्षेत्रीय प्रबंधक' : 'जिला प्रबंधक'}</strong><br>म.प्र. स्टेट सिविल सप्लाईज कार्पोरेशन लि.</div>
+            </div>
+        </div>
+    `;
+    openModal('modalInspectionView');
 }
 
 

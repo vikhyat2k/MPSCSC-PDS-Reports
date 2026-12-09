@@ -1,5 +1,6 @@
 const path = require('path');
 const fs = require('fs');
+const { isScmPortalUrl } = require('../utils/security');
 
 let _puppeteer = null;
 function getPuppeteer() {
@@ -33,26 +34,30 @@ class MDMScraper {
     async init(headless = true) {
         console.log(`🚀 [MDM] Initializing browser (headless: ${headless})...`);
         const puppeteer = getPuppeteer();
+        const browserArgs = [
+            '--no-sandbox',
+            '--disable-setuid-sandbox',
+            '--disable-dev-shm-usage',
+            '--hide-scrollbars',
+            '--mute-audio',
+            '--disable-blink-features=AutomationControlled',
+            '--disable-http2'
+        ];
+        if (isScmPortalUrl(this.MDM_URL)) {
+            browserArgs.push('--ignore-certificate-errors');
+        }
         this.browser = await puppeteer.launch({
             headless: headless ? 'new' : false,
-            args: [
-                '--no-sandbox', 
-                '--disable-setuid-sandbox', 
-                '--disable-dev-shm-usage', 
-                '--hide-scrollbars', 
-                '--mute-audio',
-                '--disable-blink-features=AutomationControlled',
-                '--ignore-certificate-errors'
-            ],
+            args: browserArgs,
             defaultViewport: { width: 1280, height: 900 }
         });
         this.page = await this.browser.newPage();
-    
-    // Auto-dismiss any javascript alerts to prevent Puppeteer from hanging
-    this.page.on('dialog', async dialog => {
-      console.log('⚠️ Handled alert dialog:', dialog.message());
-      await dialog.accept().catch(() => {});
-    });
+
+        // Auto-dismiss any javascript alerts to prevent Puppeteer from hanging
+        this.page.on('dialog', async dialog => {
+            console.log('⚠️ Handled alert dialog:', dialog.message());
+            await dialog.accept().catch(() => { });
+        });
         this.page.setDefaultTimeout(30000);
 
         // Block unnecessary resources to speed up scraping
@@ -64,7 +69,7 @@ class MDMScraper {
                 req.continue();
             }
         });
-        
+
         // Set identity and headers
         await this.page.setUserAgent('Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/121.0.0.0 Safari/537.36');
         await this.page.setExtraHTTPHeaders({
@@ -209,7 +214,7 @@ class MDMScraper {
                 const ms = document.getElementById('month');
                 const ys = document.getElementById('year');
                 const ed = document.getElementById('detailsED');
-                
+
                 // Clear existing results to avoid stale data detection
                 if (ed) ed.innerHTML = '';
 
@@ -277,7 +282,7 @@ class MDMScraper {
             // Ensure the table header matches the month (e.g. "April-2026")
             const monthNames = ["", "January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
             const targetMonthName = monthNames[parseInt(m)];
-            
+
             // The table MUST show the target month in the header before we consider it "loaded"
             if (text.includes(targetMonthName)) {
                 // Once the header is correct, we wait for either the data table (Betul) or the actual empty message
@@ -292,7 +297,7 @@ class MDMScraper {
             const text = dr.innerText;
             const monthNames = ["", "January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
             const targetMonthName = monthNames[parseInt(m)];
-            
+
             return text.includes(targetMonthName) && text.includes('No data found');
         }, String(this.currentMonth));
 
@@ -306,7 +311,7 @@ class MDMScraper {
             });
             await this._waitForLoading();
             await new Promise(r => setTimeout(r, 1000));
-            
+
             noData = await this.page.evaluate((m) => {
                 const dr = document.getElementById('distreport');
                 if (!dr) return true;
@@ -357,15 +362,15 @@ class MDMScraper {
     async _getDepotList() {
         console.log('   Using hardcoded MDM ISSUE_POINTS to avoid government portal depot list corruption...');
         const ISSUE_POINTS = [
-            { id: '2331001',   name: 'Betul' },
-            { id: '2331002',   name: 'Bhainsdehi' },
-            { id: '2331003',   name: 'Athner' },
-            { id: '2331004',   name: 'Multai' },
+            { id: '2331001', name: 'Betul' },
+            { id: '2331002', name: 'Bhainsdehi' },
+            { id: '2331003', name: 'Athner' },
+            { id: '2331004', name: 'Multai' },
             { id: '233100401', name: 'Shahpur' },
             { id: '233100406', name: 'Ghoradongri' },
-            { id: '2331005',   name: 'BHIMPUR' },
-            { id: '2331006',   name: 'PATTAN' },
-            { id: '2331007',   name: 'AMLA' }
+            { id: '2331005', name: 'BHIMPUR' },
+            { id: '2331006', name: 'PATTAN' },
+            { id: '2331007', name: 'AMLA' }
         ];
 
         return ISSUE_POINTS.map((d, index) => ({
@@ -396,7 +401,7 @@ class MDMScraper {
             await this.page.waitForFunction(() => {
                 const t = document.getElementById('fpsreport');
                 return t && t.querySelectorAll('tr').length > 5;
-            }, { timeout: 35000 }).catch(() => {});
+            }, { timeout: 35000 }).catch(() => { });
 
             const shopsResult = await this.page.evaluate((depotNameStr) => {
                 const table = document.getElementById('fpsreport');
@@ -461,7 +466,7 @@ class MDMScraper {
                 const html = await this.page.content();
                 fs.writeFileSync(path.join(this.logsDir, `mdm_fps_depot${depot.slNo}_debug.html`), html);
                 console.log(`   Saved debug HTML: mdm_fps_depot${depot.slNo}_debug.html`);
-            } catch (_) {}
+            } catch (_) { }
         }
 
         console.log(`   Extracted ${extractedShops.length} shops for ${depot.depotName || depot.name}`);

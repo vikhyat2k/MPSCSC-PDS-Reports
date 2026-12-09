@@ -1,6 +1,7 @@
 const puppeteer = require('puppeteer');
 const path = require('path');
 const fs = require('fs');
+const { configurePdfPageSecurity, safeJsonForScript } = require('../../utils/security');
 
 class AdvancedAnalyticsChartRenderer {
     constructor() {
@@ -21,6 +22,7 @@ class AdvancedAnalyticsChartRenderer {
                 args: ['--no-sandbox', '--disable-setuid-sandbox', '--disable-dev-shm-usage']
             });
             const page = await browser.newPage();
+            await configurePdfPageSecurity(page, { allowGoogleFonts: true, allowScripts: true, allowCdnJs: true });
             await page.setViewport({ width: 1200, height: 800, deviceScaleFactor: 2 });
 
             const blockLabels = computed.blocks.map(b => b.block);
@@ -88,10 +90,10 @@ class AdvancedAnalyticsChartRenderer {
                             new Chart(document.getElementById('blockBarCanvas').getContext('2d'), {
                                 type: 'bar',
                                 data: {
-                                    labels: ${JSON.stringify(blockLabels)},
+                                    labels: ${safeJsonForScript(blockLabels)},
                                     datasets: [{
                                         label: 'उठाव % (Lift %)',
-                                        data: ${JSON.stringify(blockValues)},
+                                        data: ${safeJsonForScript(blockValues)},
                                         backgroundColor: '#0B2545',
                                         borderRadius: 6
                                     }]
@@ -115,7 +117,7 @@ class AdvancedAnalyticsChartRenderer {
                                 data: {
                                     labels: ['Critical (<70%)', 'Watch (70-85%)', 'Good (85-95%)', 'Excellent (>=95%)'],
                                     datasets: [{
-                                        data: ${JSON.stringify(tierCounts)},
+                                        data: ${safeJsonForScript(tierCounts)},
                                         backgroundColor: ['#B23A2E', '#D98E04', '#2E6F95', '#1E7B4D']
                                     }]
                                 },
@@ -132,10 +134,10 @@ class AdvancedAnalyticsChartRenderer {
                             new Chart(document.getElementById('sectorGroupedBarCanvas').getContext('2d'), {
                                 type: 'bar',
                                 data: {
-                                    labels: ${JSON.stringify(sectorLabels)},
+                                    labels: ${safeJsonForScript(sectorLabels)},
                                     datasets: [
-                                        { label: 'डिस्पैच % (Lift %)', data: ${JSON.stringify(sectorDispatchPct)}, backgroundColor: '#0B2545', borderRadius: 4 },
-                                        { label: 'POS प्राप्ति % (POS %)', data: ${JSON.stringify(sectorPosPct)}, backgroundColor: '#2E6F95', borderRadius: 4 }
+                                        { label: 'डिस्पैच % (Lift %)', data: ${safeJsonForScript(sectorDispatchPct)}, backgroundColor: '#0B2545', borderRadius: 4 },
+                                        { label: 'POS प्राप्ति % (POS %)', data: ${safeJsonForScript(sectorPosPct)}, backgroundColor: '#2E6F95', borderRadius: 4 }
                                     ]
                                 },
                                 options: {
@@ -153,11 +155,11 @@ class AdvancedAnalyticsChartRenderer {
                             new Chart(document.getElementById('posGapBarCanvas').getContext('2d'), {
                                 type: 'bar',
                                 data: {
-                                    labels: ${JSON.stringify(gapLabels)},
+                                    labels: ${safeJsonForScript(gapLabels)},
                                     datasets: [{
                                         label: 'POS अंतर pp (POS Gap pp)',
-                                        data: ${JSON.stringify(gapValues)},
-                                        backgroundColor: ${JSON.stringify(gapColors)},
+                                        data: ${safeJsonForScript(gapValues)},
+                                        backgroundColor: ${safeJsonForScript(gapColors)},
                                         borderRadius: 4
                                     }]
                                 },

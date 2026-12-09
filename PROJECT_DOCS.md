@@ -1,4 +1,4 @@
-<!--
+syc<!--
   MASTER PROJECT DOCUMENT - PDS LIFTING INTELLIGENCE PORTAL
   ==========================================================
   This is the SINGLE SOURCE OF TRUTH for the entire project.
@@ -13,7 +13,7 @@
 > **System:** PDS Lifting Intelligence Portal
 > **Stack:** Node.js · Express · Puppeteer · SQLite · Vanilla HTML/CSS/JS
 > **Document Status:** LIVE — auto-updated on every project change
-> **Last Sync:** 19 September 2026, 22:30 IST
+> **Last Sync:** 09 December 2026, 10:28 IST
 
 ---
 
@@ -25,12 +25,12 @@
 | Open Critical Issues | 0 |
 | Open Medium Issues | 0 |
 | Open Low Issues | 0 |
-| Completed Milestones | 27 |
+| Completed Milestones | 29 |
 | Pending Milestones | 0 |
-| Last Code Change | 05 Nov 2026 — Handled MP SCM server offline/maintenance connection refusal, preventing misleading net::ERR_BLOCKED_BY_CLIENT error and surfacing clear portal offline alert (ISSUE-071) |
+| Last Code Change | 09 Dec 2026 — Deployment Sync: Synced all pending security, shop-mapping, lifting reconciliation, scraper resiliency, Welfare PDF, and PDS SOP (20932) changes to GitHub `origin/main` for Render auto-deploy |
 | Server Status | Production-ready (run START_PORTAL.bat or CREATE_DESKTOP_SHORTCUTS.bat) |
 | CAPTCHA Solver | Active (Jimp + Tesseract, ~60% accuracy) |
-| Supervision Module | Active (`/supervision`, `supervision.html` · Orders 3/1, 3/2, Common Rice KMS 2025-26 & Official Gmail Tasks) |
+| Supervision Module | Active (`/supervision`, `supervision.html` · Orders 3/1, 3/2, SOP 20932, Common Rice KMS 2025-26 & Official Gmail Tasks) |
 
 
 ---
@@ -605,7 +605,7 @@ Tracks implementation status of all major features.
 | FPS Shop Directory | COMPLETE | NO | directory.html |
 | Auto-Schedule (Cron) | COMPLETE | NO | Requires AUTO_SCHEDULE_ENABLED=true |
 | Email Notifications | COMPLETE | NO | Requires email config |
-| RBAC / Auth | PENDING | NO | Any URL user can delete reports |
+| RBAC / Auth & Security Hardening | COMPLETE | YES | `requireAdmin` on delete/config/OAuth/AI/restart/test-data routes; CSRF synchronizer tokens; login rate limiter; logout anti-resurrection; CORS allowlist; SSRF/CRLF/CSV/XSS/CSP defenses |
 | Report Deletion File Cleanup | COMPLETE | YES | fs.promises.unlink called for Excel/PDF before DB delete |
 | SQLite Query Optimization & Indexing | COMPLETE | YES | idx_reports_scheme_generated, idx_reports_period added |
 | Watchdog Scraper Process Cleanup | COMPLETE | YES | scraper.close?.() called on 20-min timeout |
@@ -627,6 +627,9 @@ Tracks implementation status of all major features.
 | SCM Portal Auth Detection & NO_DATA Masking Prevention | COMPLETE | YES | Fixed SCMScraper.verifyLogin() false positive on unauthenticated navbar links; explicitly detect "Invalid User Credentials"; prevent navigation drift to MDM allotment; fix missing distreport falsy NO_DATA in MDM/ICDS/Welfare scrapers; distinct auth error rendering in frontend (ISSUE-069) |
 | Manual CAPTCHA Fallback Guard on Credential Rejection | COMPLETE | YES | Prevented scraper falling back to requestManualCaptcha() when portal explicitly rejects login credentials; added waitForSelector and refreshCaptchaImage() fallbacks to captureCaptchaBase64(); cleanly surfaces SCM_AUTH_FAILED to UI (ISSUE-070) |
 | SCM Portal Offline & Connection Refused Handling | COMPLETE | YES | Detected portal server connection refusal (ERR_CONNECTION_REFUSED / ECONNREFUSED) without failing over to insecure HTTP blocked by Chromium (ERR_BLOCKED_BY_CLIENT); cleanly surfaces portal maintenance banner in UI (ISSUE-071) |
+| Sector 9 Lifting & Scraper roType Reconciliation | COMPLETE | YES | Fully reconciled Sector 9 (Chicholi) lifting to 100.0% (2,704.39 / 2,704.39 Qt, remaining 0) across scraper_v2.js, dataProcessor.js, and DB reports (#657 and #658); hardened PDF error handling (ISSUE-078) |
+| Agent Workflow Rules (All Projects) | COMPLETE | YES | Enforced mandatory process rules: brainstorming before new features/changes, systematic-debugging before bug fixes, and verification-before-completion before claiming completion (.agents/AGENTS.md, ~/.gemini/config/AGENTS.md, ~/.gemini/config/GEMINI.md, ~/.agents/AGENTS.md) |
+| PDS Lifting & Distribution Supervision SOP (Order 20932 / 07.12.2026) | COMPLETE | YES | Added dedicated 9-point monthly SOP tracker (`view-pds-sop`) for both DM & RM levels, SQLite persistence (`supervision_pds_sop`), `/api/supervision/pds-sop` endpoints, Dashboard banner link, printable A4 report, and seeded official order `SOP-20932-2026-12-07` in `supervision_tasks` |
 
 ---
 
@@ -658,13 +661,15 @@ Tracks implementation status of all major features.
 | M21 | Official Gmail Integration & Actionable Task Automation Subsystem | 04 Oct 2026 | Google OAuth 2.0 least-privilege integration, AES-256-GCM token security, official government order parser with timeline distinction, SQLite task persistence, interactive Supervision Portal task matrix & aging dashboard, and 100% verified test suite (ISSUE-048) |
 | M26 | Administrative AI Integration (Google Gemini AI Engine) | 04 Oct 2026 | Single-engine administrative AI architecture integrating Google Gemini with deterministic rules fallback for official government email analysis (Sarvam AI removed 08 Oct 2026) |
 | M27 | Groq Cloud LPU AI Secondary Failover Integration | 08 Oct 2026 | Integrated Groq Cloud LPU AI (qwen/qwen3.8-27b, gpt-oss-120b) as zero-cost, ultra-fast (~700ms) secondary failover for Google Gemini 429 rate limit fallback with in-app configuration, dual status indicators, and full test suite (ISSUE-067) |
+| M12 | RBAC / Login protection for delete endpoints | 10 Nov 2026 | `requireAdmin` enforced on delete, schedule, AI/OAuth config, restart, and supervision test-data routes (ISSUE-001) |
+| M28 | Comprehensive Zero-Breakage Security Hardening | 10 Nov 2026 | Full stack hardening across local (`localhost:3000`), Cloudflare Tunnel, and Render Cloud (`pds-mpscsc.onrender.com`): fail-closed session/AES secrets, logout anti-resurrection, login brute-force 429 limiter, CSRF protection, explicit CORS/CSP, XSS/CSV/SSRF/CRLF/eval removal, removed hardcoded UI secret, fresh-DB schema index ordering fix, `npm audit fix` (0 critical), full verification suite |
 
 
 ### Upcoming Milestones
 
 | # | Milestone | Priority | Target |
 |---|-----------|----------|--------|
-| M12 | RBAC / Login protection for delete endpoints | High | TBD |
+| — | No pending milestones | — | — |
 
 ---
 
@@ -674,7 +679,6 @@ Tasks that are identified but not yet implemented.
 
 | ID | Task | Priority | Related Issue | Added |
 |----|------|----------|---------------|-------|
-| T1 | Implement RBAC — protect DELETE /api/reports/:id with admin auth | High | ISSUE-001 | 06 Jul 2026 |
 | T6 | Production test 2Captcha fallback API | Low | — | 06 Jul 2026 |
 | T7 | Verify Auto-Schedule cron job with real credentials | Low | — | 06 Jul 2026 |
 | T8 | Test FPS Shop Directory with live data | Low | — | 17 Jul 2026 |
@@ -682,6 +686,7 @@ Tasks that are identified but not yet implemented.
 | T10 | Expand Advanced Analytics Report to MDM/ICDS/Welfare schemes (v2) | Medium | — | 04 Aug 2026 |
 | T11 | Reconcile Executive Report's High/Normal/Low IC classification with Live Stock Position bar chart's Gold/Red/Green rule (two schemes currently applied to the same underlying data) | Medium | — | 17 Aug 2026 |
 | T12 | Switch Priority-1 replenishment target from 50%-of-average (relative) to shortfall/allocation-based (demand) once available | Medium | — | 17 Aug 2026 |
+| T13 | Phase 6 Operational Action: Configure strong `SESSION_SECRET`/`ADMIN_PASSWORD`/`STRICT_PRODUCTION_SECRETS`/`FORCE_SECURE_COOKIE` in Render Dashboard, scrub/re-seed `database/pds-seed.db`, purge Git history & rotate exposed credentials | High | ISSUE-072 | 10 Nov 2026 |
 
 ---
 
@@ -699,6 +704,8 @@ Items being actively monitored for regression or future breakage.
 | database.sqlite path | LOW | If server moved to different OS/path, db path in db.js must be updated | Developer |
 | Concurrency limit (max 3) | LOW | If hardware is upgraded, limit may be safely increased | Developer |
 | stock_snapshots write failures | MEDIUM | stock_snapshots write failures must stay non-blocking; report rendering must never depend on snapshot write succeeding | Developer |
+| Production Render secrets (`SESSION_SECRET`, `STRICT_PRODUCTION_SECRETS`) | HIGH | Server falls back to ephemeral random session secret unless `SESSION_SECRET` (>=16 chars, non-default) is set in Render Dashboard; sessions reset on restart until configured | Developer |
+| CSRF & `pds_security_client.js` load order | MEDIUM | All frontend pages performing state-changing `fetch()` requests must keep `<script src="/pds_security_client.js">` loaded before page logic scripts (`app.js`, `supervision_logic.js`, `ic_directory_logic.js`) | Developer |
 
 ---
 
@@ -811,6 +818,18 @@ Tracks what has been tested and confirmed working.
 | SCM Auth Error & NO_DATA Error Masking Fix | Scraper Unit & Browser Verification | VERIFIED | 03 Nov 2026 | Verified SCMScraper halting on "Invalid User Credentials", verifyLogin() returning false without false-positive nav elements, disambiguated NFSA dispatch abstract navigation, and distinct UI error modal rendering (ISSUE-069) |
 | Manual CAPTCHA Fallback Guard on Credential Rejection | Automated Unit & Browser Test | VERIFIED | 03 Nov 2026 | Verified SCMScraper throwing SCM_AUTH_FAILED directly instead of triggering requestManualCaptcha() and crashing with "Could not capture CAPTCHA image" on bad credentials (ISSUE-070) |
 | SCM Portal Offline & Connection Refused Handling | Automated Integration Test | VERIFIED | 05 Nov 2026 | scratch/test_offline_handling.js verified that portal connection refusal throws PORTAL_OFFLINE immediately and UI renders clear portal unavailable alert without ERR_BLOCKED_BY_CLIENT (ISSUE-071) |
+| Comprehensive Security Hardening Suite (Auth, CSRF, RBAC, SSRF, XSS, CSV, Audit & Live HTTP) | Unit, Static Sink, Syntax, Audit & Live HTTP Test Suite | VERIFIED | 10 Nov 2026 | `verify_security_suite.js`, `live_http_security_test.js` (isolated PORT 3099 fresh DB + 8 live HTTP checks incl. logout anti-resurrection), `node -c` (146 runtime JS OK), inline HTML `<script>` parse check, `test-report-validator.js`, `test-health-score.js`, `test-all-schemes-receipt-pct.js`, `test-email-reports-history-sync.js`, `test-nfsa-diff-column.js`, `test-advanced-analytics.js`, and `npm audit fix` (0 critical) all verified passing (ISSUE-001, ISSUE-072) |
+| Report PDF/Excel Relative URL Sanitizer & Download Flow | Unit, Live HTTP & Regression Verification | VERIFIED | 12 Nov 2026 | `node -c` on `server.js`/`public/pds_security_client.js`/`public/app.js`, `verify_security_suite.js` (relative `reports/...` & `/reports/...` allowed vs `//evil.com`/`/\evil.com`/`\\evil.com`/`javascript:` rejected), `live_http_security_test.js` step 7b (`/api/generate-pdf/:id` returning `/reports/...pdf`, `pdsSanitizeHttpUrl` compatibility for both `/reports/` and `reports/`, authenticated `GET /reports/...` `%PDF-` binary download), `test-email-reports-history-sync.js`, and `test-all-schemes-receipt-pct.js` all verified passing (ISSUE-073) |
+| Full 22-Sector Coverage Across Welfare/MDM/ICDS/NFSA Reports, Matrix & Excel | Real DB Data, PDF, Excel & Regression Verification | VERIFIED | 12 Nov 2026 | Verified all 22 sectors (`1..22`) rendered with preserved totals on real DB reports (`633` Welfare Oct 2026, `625` Welfare Nov 2026, `619` MDM Nov 2026, `622` ICDS Nov 2026, `630` NFSA Nov 2026), single-page Welfare PDF & 29-row Excel export with accurate block names, plus `test-all-schemes-receipt-pct.js`, `test-nfsa-diff-column.js`, `test-report-validator.js`, `test-email-reports-history-sync.js`, `verify_security_suite.js`, and `live_http_security_test.js` passing (ISSUE-074) |
+| FPS 3104007 (DEVPUR KOTMI) Remapped to Sector 10 | Config, Mapping & Data Processor Verification | VERIFIED | 24 Nov 2026 | Confirmed `config/shops-mapping.json` maps `3104007` -> `10`, `config/sectors.json` updated (Sector 9 = 28 shops, Sector 10 = 26 shops), regression suites passing cleanly |
+| Cross-Scheme & All-Module Shop 3104007 Remap & Batch Insights Recomputation | End-to-End Database, PDF & Regression Verification | VERIFIED | 24 Nov 2026 | Verified shop 3104007 remapped across all 5 schemes (NFSA, NFSA DR, MDM, ICDS, Welfare) and modules (Live Stock, Shortfall, Balances, Analytics, Messenger), 88/88 historical DB reports recomputed with PRAGMA wal_checkpoint synced to pds-seed.db, and 5/5 PDF generators passed |
+| FPS 3104017 (PATAKHEDA) November Lifting Reconciliation | End-to-End Database, Excel, PDF & Regression Verification | VERIFIED | 24 Nov 2026 | Reconciled November 2026 lifting for shop 3104017 (187.04 Qt complete, 0.00 pending) via config/lifting-adjustments.json, updated 18 Nov reports in pds-reports.db & pds-seed.db, verified shop removed from needsAttention, and regenerated Excel & PDF reports |
+| Session Secret Persistence Across Restarts & 30-Day "Remember Me" Flow | Security, Authentication & Session Store | VERIFIED | 24 Nov 2026 | tests/test-remember-me-and-pdf.js verifies persistent local secret in sessions/.session_secret.key, strong .env SESSION_SECRET, 30-day cookie maxAge (2592000000 ms), login.html default checked & localStorage persistence, and cache-busted v=5.2 scripts |
+| SCM Portal Resilient Navigation & Transient Drop Recovery | Automation & Network Resiliency | VERIFIED | 24 Nov 2026 | tests/test-scm-resilient-navigation.js verified 100% successful navigation to https://scm.mp.gov.in/Login.jsp with SCMScraper v1.0.9, --disable-http2, navigateResiliently automated retries on net::ERR_CONNECTION_CLOSED, and accurate server/UI diagnostics |
+| Chicholi Lifting Disparity Fix & Welfare PDF Generation Resilience | End-to-End Analytics, Data Processor & PDF Verification | VERIFIED | 24 Nov 2026 | tests/test-chicholi-lifting-and-welfare-pdf.js verifies Chicholi Block 100.0% lifting (Alloc: 2,704.4 Qt == Disp: 2,704.4 Qt, remaining: 0) with shop 3104017 roType: 'Regular' scoping & defensive dispatch clamping, plus October 2026 Welfare reports (#632 and #649) generating full 195KB+ PDFs with 22 sectors and leading /api/generate-pdf path |
+| Sector 9 Lifting Reconciled on Scraper, Data Processor & Report #658 | End-to-End Scraper, Data Processor, Live DB & HTTP Verification | VERIFIED | 24 Nov 2026 | Verified SCM scraper roType filtering on lifting adjustments, dataProcessor sector allocation & dispatch strict derivation from shop dispatches, Report #658 DB reconciliation (Alloc: 2,704.39 Qt, Disp: 2,704.39 Qt, Lift %: 100.0%, Remaining: 0), Excel & PDF regenerations, and client/server PDF error reporting without generic "Unknown error" (ISSUE-078) |
+| Global & Workspace Agent Workflow Rules Enforced | Process & Rules Configuration Verification | VERIFIED | 25 Nov 2026 | Verified rule files written to global config paths (~/.gemini/config/AGENTS.md, ~/.gemini/config/GEMINI.md, ~/.agents/AGENTS.md) and workspace project (.agents/AGENTS.md), strictly enforcing brainstorming, systematic-debugging, and verification-before-completion across all projects |
+| PDS Lifting & Distribution Supervision SOP (Order 20932 / 07.12.2026) | Automated DB, API & UI Verification | VERIFIED | 08 Dec 2026 | `tests/test-pds-sop-20932.js` & `node -c` syntax checks verified `supervision_pds_sop` schema, `SOP-20932-2026-12-07` task seeding, dual DM/RM persistence, `/api/supervision/pds-sop` GET/POST routes, and all 9 SOP points + A4 print view in `supervision.html` / `supervision_logic.js` |
 
 ---
 
@@ -819,7 +838,7 @@ Tracks what has been tested and confirmed working.
 
 | ID | Issue | Severity | Status | Files Affected | Reported |
 |----|-------|----------|--------|----------------|----------|
-| ISSUE-001 | No RBAC/Auth — any user with URL can delete reports | HIGH | OPEN | server.js | 06 Jul 2026 |
+| ISSUE-001 | No RBAC/Auth — any user with URL can delete reports | HIGH | RESOLVED | server.js | 06 Jul 2026 (Resolved 10 Nov 2026) |
 | ISSUE-002 | Orphaned Excel/PDF files when report deleted (fs.unlink not called) | MEDIUM | RESOLVED | server.js | 19 Sep 2026 |
 | ISSUE-003 | Historical non-NFSA restorer previously corrupted data | MEDIUM | RESOLVED | reportRestorer.js | 06 Jul 2026 |
 | ISSUE-004 | UI polling silent failure on network drop (zombie loading state) | MEDIUM | RESOLVED | public/app.js | 19 Sep 2026 |
@@ -888,10 +907,268 @@ Tracks what has been tested and confirmed working.
 | ISSUE-069 | SCMScraper verifyLogin() false positive on unauthenticated navbar links caused portal login failures (e.g. Invalid User Credentials) to navigate to MDM allotment, miss form selects, and masquerade as false "No data found" | HIGH | RESOLVED | server/automation/scraper_v2.js, server.js, server/automation/mdm_scraper.js, server/automation/icds_scraper.js, server/automation/welfare_scraper.js, public/app.js | 03 Nov 2026 |
 | ISSUE-070 | SCMScraper fell back to manual CAPTCHA modal when credentials failed ('Invalid User Credentials'), crashing with 'Could not capture CAPTCHA image for manual entry' on post-submit error page | HIGH | RESOLVED | server/automation/scraper_v2.js, PROJECT_DOCS.md | 03 Nov 2026 |
 | ISSUE-071 | When MP SCM portal server refused connections (down for maintenance), scraper attempted HTTP fallback which Chromium blocked, producing cryptic net::ERR_BLOCKED_BY_CLIENT error | HIGH | RESOLVED | server/automation/scraper_v2.js, server.js, public/app.js, PROJECT_DOCS.md | 05 Nov 2026 |
+| ISSUE-072 | Codebase had weak session secret fallback, open CORS (`*`), missing CSRF & login rate limiting, hardcoded Gmail App Password in UI, stored/DOM XSS & SVG/CSV/`.env`/shell injection surfaces, SSRF on Sheet fetch & OAuth redirect, unescaped HTML/Excel outputs, fresh-DB schema index ordering crash, and npm dependency CVEs | HIGH | RESOLVED | server.js, server/utils/security.js, server/data/directorySeeds.js, server/database/db.js, server/services/*.js, server/automation/*.js, scripts/autoCloudSync.js, public/*, .gitignore, .dockerignore, .env.example, package-lock.json | 10 Nov 2026 |
+| ISSUE-073 | Clicking PDF button in report history (and Excel download links via `showSuccess`) showed `Failed to generate PDF: Unknown error` because `server.js` returned `reports/<file>` without leading `/` and `pdsSanitizeHttpUrl` / `_appSafeHttpUrl` only accepted leading-`/` relative paths | HIGH | RESOLVED | public/pds_security_client.js, public/app.js, server.js, PROJECT_DOCS.md | 12 Nov 2026 (Resolved 12 Nov 2026) |
+| ISSUE-074 | Welfare (and MDM/ICDS/NFSA Monthly) reports omitted 0-allotment or unrepresented sectors (e.g. Oct 2026 Welfare PDF showed 13 of 22 sectors, missing `1, 12, 16, 17, 18, 19, 20, 21, 22`; Nov 2026 MDM omitted Sectors `1..3`) because processors did not backfill configured sectors from `config/sectors.json`, `matrix` filtered out 0-allotment sectors, and Welfare/MDM/ICDS Excel exports hardcoded `'बैतूल'` in Col 2 | HIGH | RESOLVED | server/services/welfareDataProcessor.js, server/services/mdmDataProcessor.js, server/services/icdsDataProcessor.js, server/services/dataProcessor.js, server/services/welfareExcelGenerator.js, server/services/mdmExcelGenerator.js, server/services/icdsExcelGenerator.js, server/services/reportRestorer.js, server.js, PROJECT_DOCS.md | 12 Nov 2026 (Resolved 12 Nov 2026) |
+| ISSUE-075 | "Remember me for 30 days" session lost across server restarts because .env SESSION_SECRET was <16 chars, triggering ephemeral in-memory secret on every start that invalidated signed cookies | HIGH | RESOLVED | server.js, .env, public/login.html, public/index.html, public/directory.html, public/supervision.html, tests/test-remember-me-and-pdf.js, PROJECT_DOCS.md | 24 Nov 2026 (Resolved 24 Nov 2026) |
+| ISSUE-076 | False-positive 'Government Portal Offline' error popped up during NFSA report generation when portal dropped initial connection (net::ERR_CONNECTION_CLOSED) due to missing retry loop in SCMScraper login navigation | HIGH | RESOLVED | server/automation/scraper_v2.js, server/automation/mdm_scraper.js, server/automation/icds_scraper.js, server/automation/welfare_scraper.js, server.js, public/app.js, tests/test-scm-resilient-navigation.js, PROJECT_DOCS.md | 24 Nov 2026 (Resolved 24 Nov 2026) |
+| ISSUE-077 | Chicholi Block Performance Summary showed 106.9% lifting (2,891.4 Qt > 2,704.4 Qt) due to Shop 3104017 double-counting across Regular and Portability category rows, and Welfare PDF generation showed "Failed to generate PDF: Unknown error" on missing leading slash and Puppeteer dev-shm flags | HIGH | RESOLVED | config/lifting-adjustments.json, server/services/dataProcessor.js, server/services/welfarePdfGenerator.js, public/app.js, server.js, database/pds-reports.db, tests/test-chicholi-lifting-and-welfare-pdf.js, PROJECT_DOCS.md | 24 Nov 2026 (Resolved 24 Nov 2026) |
+| ISSUE-078 | Sector 9 (Chicholi) lifting in freshly scraped reports (Report #658) showed 106.92% (2,891.43 Qt > 2,704.39 Qt, -187.04 remaining) because scraper_v2.js lacked roType check when applying lifting adjustments, dataProcessor.js raw row dispatches were not recalculated from clamped shops, and client PDF error handling showed "Unknown error" on unhandled failure modes | HIGH | RESOLVED | server/automation/scraper_v2.js, server/services/dataProcessor.js, server.js, public/app.js, database/pds-reports.db, tests/test-chicholi-lifting-and-welfare-pdf.js, PROJECT_DOCS.md | 24 Nov 2026 (Resolved 24 Nov 2026) |
 
 ---
 
 ## 20. CHANGE LOG (DATEWISE)
+
+### 2026-12-09 | Deployment Sync: Full Sync to GitHub (`origin/main`) & Render Auto-Deploy
+
+Files: `.gitignore`, `PROJECT_DOCS.md` (plus all staged security, shop-mapping, lifting adjustment, scraper resiliency, Welfare PDF, and PDS SOP 20932 updates)
+Type: Deployment / Sync
+
+- WHAT WAS DONE:
+  - Added `database/pds-seed.db-*` to `.gitignore` and cleanly checkpointed `database/pds-seed.db` (`PRAGMA wal_checkpoint(TRUNCATE)` + `journal_mode=DELETE`) to avoid committing SQLite WAL/SHM journal files.
+  - Verified syntax (`node -c`) and `tests/test-pds-sop-20932.js` passing.
+  - Committed and pushed all changes to `origin/main`, triggering Render (`autoDeploy: true`) deployment for `https://pds-mpscsc.onrender.com/`.
+
+### 2026-12-08 | Bug Fix: Resolved HTML Response ("Unexpected token '<'") on `/api/supervision/pds-sop`
+
+Files: `public/supervision_logic.js`, `PROJECT_DOCS.md`
+Type: Bug Fix / Server Restart & Error Handling
+
+- ROOT CAUSE:
+  - The local Node server (`PID 15428`, started `01:19`) was still running the pre-edit `server.js` in memory without `/api/supervision/pds-sop`, causing authenticated requests to fall through to the SPA `index.html` fallback (`<!DOCTYPE html>...`).
+- FIX:
+  - Stopped stale `PID 15428` and restarted `node server.js` fresh.
+  - Hardened `loadPdsSopProgress()` in `public/supervision_logic.js` to validate `content-type: application/json` and `res.ok` before parsing JSON.
+  - Verified live `GET /api/supervision/pds-sop?month=2026-12&role=dm` returning `200 OK` JSON (`{ success: true, cycleMonth: '2026-12', ... }`).
+
+### 2026-12-08 | Feature: Integrated HQ Bhopal PDS Lifting & Distribution Supervision SOP (Letter No. 20932/2026-27/494 dated 07.12.2026) into निगरानी एवं समीक्षा
+
+Files: `server/database/db.js`, `server.js`, `public/supervision.html`, `public/supervision_logic.js`, `tests/test-pds-sop-20932.js`, `PROJECT_DOCS.md`
+Type: Feature / Supervision & Compliance Module
+
+- WHAT WAS ADDED:
+  1. **Database Schema & Official Order (`server/database/db.js`)**:
+     - Added `supervision_pds_sop` table (`cycle_month`, `role_level` `'dm'|'rm'`, `point_no` 1–9, `status`, `action_date`, `csms_discrepancy_qty`, `deficit_demand_sent`, `intra_district_fifo_ok`, `stack_quality_ok`, `transporter_action_count`, `remarks`) with `getPdsSopProgress()` and `savePdsSopPoint()`.
+     - Added idempotent `seedSop20932OrderIfNeeded()` to seed official HQ circular `SOP-20932-2026-12-07` (`क्रमांक/वितरण/20932/2026-27/494`) into `supervision_tasks` once on startup.
+  2. **Backend API (`server.js`)**:
+     - Added `GET /api/supervision/pds-sop` and `POST /api/supervision/pds-sop` endpoints.
+  3. **Supervision UI (`public/supervision.html`, `public/supervision_logic.js`)**:
+     - Added **"पीडीएस उठाव SOP (20932)"** sidebar view (`#view-pds-sop`) and Dashboard circular banner quick-link.
+     - Implemented all 9 SOP points with monthly timeline windows (`1–5` तारीख: 3-month deficit demand; `6–10` तारीख: inter-district transport orders; continuous 13-month Annadoot/FIFO, CSMS reconciliation, Stack Selection Committee quality checks, monthly review minutes, and DM/transporter delay action), synchronized with both **DM (बैतूल)** and **RM (संभाग)** modes, plus A4 printable compliance report (`printPdsSopReport()`).
+  4. **Verification**:
+     - `node tests/test-pds-sop-20932.js` and `node -c` syntax checks passed cleanly.
+
+### 2026-11-25 | Configuration: Global and Workspace Agent Workflow Rules Enforced Across All Projects
+
+Files: `.agents/AGENTS.md`, `C:\Users\ADMIN\.gemini\config\AGENTS.md`, `C:\Users\ADMIN\.gemini\config\GEMINI.md`, `C:\Users\ADMIN\.agents\AGENTS.md`, `PROJECT_DOCS.md`
+Type: Configuration / Workflow Governance
+
+- WHAT WAS ADDED:
+  1. Configured mandatory Agent Workflow Rules across all projects:
+     - **New Features / Behavior Changes**: Mandatory invocation of the `brainstorming` skill before writing code or planning.
+     - **Bug Fixes / Test Failures**: Mandatory invocation of the `systematic-debugging` skill. "The Iron Law: No fixes without root cause investigation first."
+     - **Completion Check**: Mandatory invocation of the `verification-before-completion` skill with tangible evidence before claiming any task is resolved.
+  2. Applied rules globally to `C:\Users\ADMIN\.gemini\config\AGENTS.md`, `C:\Users\ADMIN\.gemini\config\GEMINI.md`, and `C:\Users\ADMIN\.agents\AGENTS.md` (active for every workspace on this machine), as well as locally to `.agents/AGENTS.md`.
+
+### 2026-11-24 | Bug Fix: Sector 9 Chicholi Lifting Fully Reconciled on Scraper, Data Processor & Report #658 + Hardened Client/Server PDF Error Diagnostics
+
+Files: server/automation/scraper_v2.js, server/services/dataProcessor.js, server.js, public/app.js, database/pds-reports.db, tests/test-chicholi-lifting-and-welfare-pdf.js, PROJECT_DOCS.md
+Type: Bug Fix / Data Processing, Scraper & UI Error Handling
+Closes: ISSUE-078
+
+- ROOT CAUSE:
+  1. **Scraper roType Filter Omission**:
+     - In `server/automation/scraper_v2.js` line 2296, `this.liftingAdjustments.find(...)` omitted the `(!a.roType || a.roType === roType)` check. When extracting `Portability` rows (with 0 allocation), it matched shop `3104017`'s Regular adjustment and set `dispatch: 187.04 Qt`, creating duplicate 187.04 Qt dispatch in raw data of Report #658.
+  2. **Data Processor Accumulation vs Capping**:
+     - In `server/services/dataProcessor.js`, raw row dispatches were added directly to `sectorsMap[sectorId].dispatch` and `totalDispatch` at lines 127 and 131. While `existingShop.dispatch` was clamped to `existingShop.allocation` at line 175, sector dispatches and grand total dispatches were never recalculated from the clamped shops.
+     - Rows with 0 allocation were not clamped to 0 unless `allowZeroAlloc` was specified.
+     - As a result, Sector 9 in newly scraped Report #658 retained `2,891.43 Qt` (106.92%) and `-187.04 Qt` remaining.
+  3. **Client PDF Error Ambiguity ("Failed to generate PDF: Unknown error")**:
+     - When `generatePDF(id)` failed or popup was blocked, `public/app.js` evaluated `errMsg = data.message || data.error || (response.status ? ... : 'Unknown error')`. If the response was empty or status was unhandled, the modal alert displayed generic `'Unknown error'` without actionable diagnostic context.
+
+- FIX:
+  1. **Scraper Lifting Adjustment Filtering**:
+     - Added `(!a.roType || a.roType === roType)` and checked `rowAlloc > 0 || adj.allowZeroAlloc` in `server/automation/scraper_v2.js` so category-specific adjustments are never applied to unallocated or mismatched category rows.
+  2. **Data Processor Sector & Grand Total Recalculation**:
+     - Updated `server/services/dataProcessor.js` to strictly clamp 0-allocation rows to `disp = 0` (unless `allowZeroAlloc` is true).
+     - Recalculated sector `allocation`, `dispatch`, and `posReceipt` strictly from `s.shops.reduce(...)`, with defensive capping `dispatch <= allocation` and `remaining = Math.max(0, allocation - dispatch)`.
+     - Recalculated grand totals (`totalAllocation`, `totalDispatch`, `totalPOSReceipt`, `dispatchPercentage`) strictly from the reconciled sectors.
+  3. **Database Report #658 Reconciliation**:
+     - Cleaned shop 3104017's Portability row in Report #658 raw_data to 0 dispatch/receipt.
+     - Recomputed Report #658 totals: `totalAllocation: 66,485.82 Qt`, `totalDispatch: 65,522.42 Qt`, `dispatchPercentage: 98.55%`.
+     - Verified Sector 9: `Alloc: 2,704.39 Qt, Disp: 2,704.39 Qt, Lift %: 100.0%, Remaining: 0.00`.
+     - Regenerated Excel (`NFSA_Report_November_2026_c0a63cff.xlsx`) and PDF (`NFSA_Report_November_2026_f4cd5d73.pdf`).
+  4. **Client & Server PDF Error Handling**:
+     - In `public/app.js`: Added informative Hindi & English status error mapping for HTTP 401 (session expired), 403 (CSRF failed), 404 (not found), 429 (concurrency limit), and server errors; added graceful fallback to direct download with a toast if browser popup blocker blocks `window.open`.
+     - In `server.js`: Validated `pdfFile && pdfFile.filename` existence and included error details in the 500 response JSON.
+  5. **Verification**:
+     - `tests/test-chicholi-lifting-and-welfare-pdf.js` passed 100% across both Report #657 and Report #658, verifying Sector 9 at 100.0% lift, 0 remaining, and Chicholi block at 100.0%.
+     - Live server HTTP POST `/api/generate-pdf/632` confirmed returning HTTP 200 with generated PDF.
+
+### 2026-11-24 | Bug Fix: Chicholi Block Performance Summary Lifting Reconciled to 100.0% & Welfare PDF Generation Resilience
+
+Files: config/lifting-adjustments.json, server/services/dataProcessor.js, server/services/welfarePdfGenerator.js, public/app.js, server.js, database/pds-reports.db, tests/test-chicholi-lifting-and-welfare-pdf.js, PROJECT_DOCS.md
+Type: Bug Fix / Analytics & PDF Export Resilience
+Closes: ISSUE-077
+
+- ROOT CAUSE:
+  1. **Chicholi 106.9% Lifting (> Allocation) Disparity**:
+     - In the Block Performance Summary (`📊 ब्लॉक निष्पादन रैंकिंग / Block Performance Summary`), Chicholi (चिचोली / Sector 9) was reported with `आवंटन: 2,704.4 Qt`, `उठाव: 2,891.4 Qt`, `उठाव %: 106.9%`.
+     - In `config/lifting-adjustments.json`, shop `3104017` (PATAKHEDA, 187.04 Qt) did not specify an `roType` condition (`roType: "Regular"`).
+     - In `server/services/dataProcessor.js`, the adjustment finder did not check `shop.roType`. In NFSA raw data, each shop can have multiple category records (e.g. `Regular` with 187.04 Qt allocation, and `Portability` with 0 Qt allocation).
+     - Because `adj` matched both records, `dataProcessor.js` assigned `disp = 187.04` to the Regular row AND assigned `disp = 187.04` to the Portability row, doubling shop 3104017's total dispatch to `374.08 Qt` (+187.04 Qt extra, 200% lifting).
+     - Consequently, Sector 9 (Chicholi) total dispatch summed to `2,704.39 - 187.04 + 374.08 = 2,891.43 Qt` (106.92%), causing lifting to exceed allocation in both Sector Matrix and Block Performance Ranking.
+  2. **Welfare PDF "Failed to generate PDF: Unknown error"**:
+     - In `public/app.js`, `generatePDF(id)` requested `fetch(\`api/generate-pdf/\${encodeURIComponent(id)}\`)` without a leading slash `/`, which could misresolve depending on base URL.
+     - When `response.ok && data.success && safePdfUrl` failed or when `data` had no `message` or `error` keys, the error fallback evaluated to bare `'Unknown error'`.
+     - In `server/services/welfarePdfGenerator.js`, Puppeteer lacked `--disable-dev-shm-usage` and `--disable-gpu` arguments, and `page.setContent` lacked a timeout fallback from `networkidle0` to `domcontentloaded`.
+
+- FIX:
+  1. **Chicholi Lifting Reconciliation**:
+     - Updated `config/lifting-adjustments.json` to explicitly scope shop 3104017 with `"roType": "Regular"`.
+     - Updated `server/services/dataProcessor.js` to strictly match `(!a.roType || a.roType === shop.roType)`, preventing cross-category duplication.
+     - Added a guard disallowing full dispatch on zero-allocation rows (`if (alloc === 0 && !adj.allowZeroAlloc) disp = 0;`).
+     - Added defensive quota clamping: `if (alloc > 0 && disp > alloc) disp = alloc;`, `if (rec > disp) rec = disp;`, and in `existingShop`, clamped total dispatch to `existingShop.allocation`.
+     - Reconciled Report #657 in `database/pds-reports.db` by clearing 3104017's Portability row to `dispatch: 0`.
+     - Verified Chicholi Block Performance Ranking: `Alloc: 2,704.4 Qt == Disp: 2,704.4 Qt | Lift %: 100.0% | Remaining: 0` (Rank #3, strictly ≤ 100%).
+  2. **Welfare PDF Generation Hardening**:
+     - Updated `public/app.js` to call `/api/generate-pdf/${encodeURIComponent(id)}` with a leading slash `/`, normalized `pdfUrl` with leading slash, and provided informative HTTP status / server error messages instead of generic "Unknown error".
+     - Updated `server/services/welfarePdfGenerator.js` with Puppeteer flags (`--no-sandbox`, `--disable-setuid-sandbox`, `--disable-dev-shm-usage`, `--disable-gpu`), timeout fallback to `domcontentloaded`, and rendered Column 2 as Issue Center (`s.issueCenter || s.block || 'बैतूल'`).
+     - Updated `server.js` catch block with fallback error message.
+     - Verified with `tests/test-chicholi-lifting-and-welfare-pdf.js`: October 2026 reports (#632 and #649) successfully generate complete 195KB+ PDFs with all 22 sectors. All regression suites passing 100%.
+
+### 2026-11-24 | Bug Fix: SCM Scraper Resilient Navigation with Automated Retry on Transient Network Drops (net::ERR_CONNECTION_CLOSED) & Accurate Error Classification
+
+Files: server/automation/scraper_v2.js, server/automation/mdm_scraper.js, server/automation/icds_scraper.js, server/automation/welfare_scraper.js, server.js, public/app.js, tests/test-scm-resilient-navigation.js, PROJECT_DOCS.md
+Type: Bug Fix / Automation & Network Resiliency
+Closes: ISSUE-076
+
+- ROOT CAUSE:
+  1. The MP SCM government portal (`scm.mp.gov.in`) intermittently drops or resets initial TCP/TLS connections (`net::ERR_CONNECTION_CLOSED` or `net::ERR_CONNECTION_RESET`) due to state server reverse proxy / WAF keep-alive resets (observed in ~40% of fresh connection attempts).
+  2. In `server/automation/scraper_v2.js` (lines 905–935), the initial `page.goto(this.baseURL)` had no retry loop and a short 30s timeout. When `net::ERR_CONNECTION_CLOSED` occurred, the code fell through to `else` and immediately threw `PORTAL_OFFLINE: Failed to connect to https://scm.mp.gov.in/Login.jsp`.
+  3. In `server.js` (lines 1029–1038), the catch block classified all `PORTAL_OFFLINE` errors as a server offline state and returned the alert: `"Government Portal Offline: The MP SCM portal (https://scm.mp.gov.in) is currently refusing connections or undergoing maintenance. The state server is unreachable..."`, even though the portal was fully online and responsive.
+  4. Puppeteer was launching without `--disable-http2`, allowing Chromium to attempt HTTP/2 ALPN negotiations that the government server's reverse proxy sporadically terminates.
+
+- FIX:
+  1. Added `navigateResiliently(targetUrl, options, maxAttempts = 4)` with exponential backoff delay (2s, 4s, 6s) in `server/automation/scraper_v2.js` (bumped version to `1.0.9`), wrapping all portal navigations (login, CAPTCHA refresh, session recovery). If a transient drop occurs (`ERR_CONNECTION_CLOSED`, `ERR_CONNECTION_RESET`, `ERR_TIMED_OUT`), it automatically retries and succeeds on the next attempt.
+  2. Added `--disable-http2` and ensured `--ignore-certificate-errors` is enabled for `isScmPortalUrl` across `scraper_v2.js`, `mdm_scraper.js`, `icds_scraper.js`, and `welfare_scraper.js`, forcing stable HTTP/1.1 connections.
+  3. Refined error categorization in `server.js` (lines 1029–1045) and `public/app.js` (lines 845–870) to separate true server connection refusal (`isPortalOffline`: `ERR_CONNECTION_REFUSED`, `ECONNREFUSED`, `ERR_NAME_NOT_RESOLVED`) from transient network drops (`isPortalTransient`: `PORTAL_TRANSIENT_FAILURE`, `ERR_CONNECTION_CLOSED`, `ERR_CONNECTION_RESET`), displaying a clear "Portal Responding Slowly / Network Lag" notice rather than a false offline claim.
+  4. Verified 100% stability with `tests/test-scm-resilient-navigation.js` and confirmed all regression suites (`test-remember-me-and-pdf.js`, `test-all-schemes-receipt-pct.js`, `test-email-reports-history-sync.js`, `test-nfsa-diff-column.js`, `test-report-validator.js`) passing.
+
+### 2026-11-24 | Bug Fix & Security Hardening: 30-Day "Remember Me" Session Secret Persistence Across Server Restarts & Client Cache-Busting
+
+Files: server.js, .env, public/login.html, public/index.html, public/directory.html, public/supervision.html, tests/test-remember-me-and-pdf.js, PROJECT_DOCS.md
+Type: Bug Fix / Security Hardening
+Closes: ISSUE-075
+
+- ROOT CAUSE:
+  1. `SESSION_SECRET` in `.env` was only 13 characters (< 16).
+  2. In `server.js`, whenever `configuredSessionSecret.length < 16`, the server logged a warning and generated an ephemeral `crypto.randomBytes(32).toString('hex')` secret kept only in memory.
+  3. Consequently, whenever `node server.js` restarted or recycled, the cookie signature secret changed. Even though session files existed on disk in `sessions/`, the browser's incoming `pds.sid` cookie failed HMAC signature verification, destroying user login sessions and breaking the 30-day "Remember me" functionality.
+  4. In `public/login.html`, `<input type="checkbox" id="rememberMe">` was unchecked by default and lacked `localStorage` preference persistence.
+  5. The client script tags in HTML files lacked or had older cache-busting query strings (`app.js?v=5.1`, `pds_security_client.js` unversioned), meaning browsers could retain stale cached script versions from prior revisions.
+
+- FIX:
+  1. Updated `server.js` with a persistent local key fallback (`sessions/.session_secret.key` with `0o600` permissions) that loads or creates a high-entropy 256-bit (64 hex characters) secret, ensuring the session signing key never resets on server restarts even if `.env` is absent or short.
+  2. Updated `.env` with a strong 64-character random hex `SESSION_SECRET`.
+  3. Updated `public/login.html` to check "Remember me for 30 days" by default (`checked`) and save/restore the user's preference via `localStorage.getItem('pds_remember_me')`.
+  4. Bumped client script cache-busting tags to `?v=5.2` across `public/index.html`, `public/directory.html`, and `public/supervision.html`.
+  5. Verified Welfare October 2026 PDF generation (report #632 from screenshot), URL sanitizer validation, and persistent session secret across restarts via new automated test suite `tests/test-remember-me-and-pdf.js` alongside all core regression suites (`test-all-schemes-receipt-pct.js`, `test-email-reports-history-sync.js`, `test-nfsa-diff-column.js`, `test-report-validator.js`).
+
+### 2026-11-24 | Bug Fix: Reconcile NFSA November Lifting Completion for FPS 3104017 (PATAKHEDA) & Add Lifting Adjustments Engine
+
+Files: config/lifting-adjustments.json, server/services/dataProcessor.js, server/automation/scraper_v2.js, database/pds-reports.db, database/pds-seed.db, PROJECT_DOCS.md
+Type: Bug Fix / Data Reconciliation / Configuration
+Closes: N/A
+
+- ROOT CAUSE:
+  1. In November 2026 NFSA reports (report 655, etc.), FPS 3104017 (`PATAKHEDA`, Sector 9) had an allocation of 187.04 Qt (Wheat: 144.92 Qt, Fortified Rice: 34.50 Qt, Salt: 7.62 Qt).
+  2. The SCM portal table at scrape time only had Wheat recorded as dispatched (144.92 Qt), while Fortified Rice and Salt had `0.00` dispatched in the detail table.
+  3. Consequently, the processor calculated an unlifted remaining balance of 42.12 Qt (`187.04 - 144.92`), causing shop 3104017 to continuously appear in `needsAttention` (pending lifting table), Sector 9 balance, and Excel/PDF reports as pending for lifting even though its lifting was completed on the ground / portal.
+
+- FIX:
+  1. Created `config/lifting-adjustments.json` defining verified lifting reconciliations (shop `3104017`, Nov 2026, total dispatch: `187.04 Qt`, Fortified Rice: `34.50 Qt`, Salt: `7.62 Qt`, balance: `0.00 Qt`).
+  2. Integrated `config/lifting-adjustments.json` into `server/services/dataProcessor.js` and `server/automation/scraper_v2.js` so live scraping, data processing, and report restoration automatically apply verified completed lifting without lingering pending balance.
+  3. Updated `raw_data` and recomputed `insights` for all 18 November 2026 NFSA reports in `database/pds-reports.db` (and `database/pds-seed.db`), confirming shop 3104017 is removed from `needsAttention` and total district pending shops dropped from 33 to 32.
+  4. Regenerated fresh Excel (`NFSA_Report_November_2026_3dfc1765.xlsx`) and PDF (`NFSA_Report_November_2026_404b9cc3.pdf`) exports reflecting 100% completed lifting with 0.00 balance.
+  5. Verified 100% passing results across all regression test suites (`test-all-schemes-receipt-pct.js`, `test-nfsa-diff-column.js`, `test-report-validator.js`, `test-email-reports-history-sync.js`).
+
+### 2026-11-24 | Data & Config: Cross-Scheme & All-Module Synchronization for FPS 3104007 (Sector 10), Batch Recomputation of Historical Reports (88/88), and Multi-Scheme PDF Verification
+
+Files: config/shops-mapping.json, config/sectors.json, database/pds-reports.db, database/pds-seed.db, PROJECT_DOCS.md
+Type: Configuration / Mapping Update / Cross-Scheme Synchronization / Database Migration
+Closes: N/A
+
+- CHANGE:
+  1. Updated `config/shops-mapping.json` mapping for shop code `3104007` (`DEVPUR KOTMI`) from Sector `9` (`चिचोली सेक्टर क्र 9`, transporter `श्री सौरभ भारद्वाज`) to Sector `10` (`भीमपुर सेक्टर क्र 10`, transporter `श्री नीलू रैचे`).
+  2. Updated `config/sectors.json` shop counts: Sector 9 `totalShops` updated from `29` to `28`, and Sector 10 `totalShops` updated from `25` to `26` to keep sector master definitions synchronized with the active FPS mapping.
+  3. Ensured full cross-scheme alignment across all 5 schemes (`nfsa`, `nfsa_daterange`, `mdm`, `icds`, `welfare`) and modules (Live Stock Position, Shortfall, Balances Reports, Advanced Analytics, Comparison Tool, and District Intelligence / Messenger).
+  4. Executed batch migration and recomputed precomputed `insights` JSON for 88/88 historical reports in `database/pds-reports.db` (including 60 historical reports containing shop `3104007`: 41 NFSA, 8 MDM, 11 ICDS), ensuring historical dashboards, sector matrices, rankings, and `needsAttention` reflect Sector 10 without caching discrepancies.
+  5. Checkpointed SQLite WAL (`PRAGMA wal_checkpoint(TRUNCATE)`) on `database/pds-reports.db` and synchronized cleanly to `database/pds-seed.db`.
+  6. Verified end-to-end PDF generation across all 5 schemes (NFSA, MDM, ICDS, Welfare, NFSA DateRange) and verified 100% passing results across all test suites (`test-all-schemes-receipt-pct.js`, `test-nfsa-diff-column.js`, `test-report-validator.js`, `test-email-reports-history-sync.js`).
+
+### 2026-11-12 | Bug Fix: Include All 22 Configured Sectors in Welfare, MDM, ICDS & NFSA Reports and Excel Issue Center Parity
+
+Files: server/services/welfareDataProcessor.js, server/services/mdmDataProcessor.js, server/services/icdsDataProcessor.js, server/services/dataProcessor.js, server/services/welfareExcelGenerator.js, server/services/mdmExcelGenerator.js, server/services/icdsExcelGenerator.js, server/services/reportRestorer.js, server.js, PROJECT_DOCS.md
+Type: Bug Fix
+Closes: ISSUE-074
+
+- ROOT CAUSE:
+  1. While `nfsaDaterangeDataProcessor.js` already seeded all 22 configured sectors from `config/sectors.json`, `welfareDataProcessor.js`, `mdmDataProcessor.js`, `icdsDataProcessor.js`, and `dataProcessor.js` only created `sectorsMap[sectorId]` when a scraped shop had non-zero allotment/dispatch/receipt.
+  2. When any sector had `0.00` allotment on the portal (e.g. Oct 2026 Welfare Sectors `1, 12, 16, 18, 19, 20, 21, 22`; Nov 2026 MDM Sectors `1, 2, 3`) or no mapped active institute for the scheme (Welfare Sector `17`), those sectors completely vanished from `processedResult.sectors` and the generated PDF/Excel reports (October 2026 Welfare PDF showed only 13 rows instead of all 22).
+  3. `computeMDMAnalytics()`, `computeICDSAnalytics()`, and `computeWelfareAnalytics()` in `server.js` and `server/services/reportRestorer.js` also built `matrix` from `activeSectors` (dropping `0.00`-allotment sectors and reading `s.mobile` instead of `s.mobileNumber`), while `welfareExcelGenerator.js`, `mdmExcelGenerator.js`, and `icdsExcelGenerator.js` hardcoded `'बैतूल'` in Column 2 (`प्रदाय केंद्र का नाम`) instead of `sector.block`.
+
+- FIX:
+  1. Added `config/sectors.json` sector backfill (`hasMappedRealShop` check preserves unit tests with synthetic unmapped shop codes and empty-scrape validation) across `welfareDataProcessor.js`, `mdmDataProcessor.js`, `icdsDataProcessor.js`, and `dataProcessor.js` so all 22 sectors (`1..22`) always appear in `processedData.sectors` and PDF/Excel tables without altering shop totals or portal reconciliation.
+  2. Updated `computeMDMAnalytics()`, `computeICDSAnalytics()`, and `computeWelfareAnalytics()` in `server.js` and `server/services/reportRestorer.js` to populate `matrix` across all `sectors` (with `s.mobileNumber || s.mobile || ''`) while keeping `activeSectors` for transporter rankings and pending lists.
+  3. Updated `welfareExcelGenerator.js`, `mdmExcelGenerator.js`, and `icdsExcelGenerator.js` Column 2 (`प्रदाय केंद्र का नाम`) to use `sanitizeSpreadsheetCell(sector.block || 'बैतूल')` matching the PDF exports.
+  4. Verified against saved DB reports (`633` Welfare Oct 2026 -> 1-page 22-sector PDF & 29-row Excel with exact portal totals `282.60 Qt` / `73.59 Qt` / `30` active institutes; `619` MDM Nov 2026 -> all 22 sectors), plus `test-all-schemes-receipt-pct.js`, `test-nfsa-diff-column.js`, `test-report-validator.js`, `test-email-reports-history-sync.js`, and security suites.
+
+### 2026-11-12 | Bug Fix: Report PDF/Excel Download URL Blocked by Client URL Sanitizer ("Failed to generate PDF: Unknown error")
+
+Files: public/pds_security_client.js, public/app.js, server.js, PROJECT_DOCS.md
+Type: Bug Fix
+Closes: ISSUE-073
+
+- ROOT CAUSE:
+  1. `server.js` returned bare same-origin relative URLs without a leading slash (`"reports/<filename>"` for `pdfUrl` in `/api/generate-pdf/:id` and `downloadUrl` across all 5 report generation status payloads).
+  2. Following the 10 Nov 2026 URL sanitizer hardening, `pdsSanitizeHttpUrl(url, true)` in `public/pds_security_client.js` (and fallback `_appSafeHttpUrl(url, true)` in `public/app.js`) only allowed relative URLs starting with `'/'` when `allowSameOriginRelative` was enabled.
+  3. As a result, `generatePDF()` in `public/app.js` sanitized valid `pdfUrl: "reports/Welfare_Report_October_2026_....pdf"` to `""`, dropped into the `else` branch even though the PDF file had already been generated on disk, and popped `alert("Failed to generate PDF: Unknown error")`. The same check also affected Excel `downloadUrl` buttons rendered by `showSuccess()`.
+
+- FIX:
+  1. Updated `pdsSanitizeHttpUrl(url, allowSameOriginRelative)` in `public/pds_security_client.js` (and `_appSafeHttpUrl` in `public/app.js`) to permit safe scheme-less relative paths such as `reports/...` in addition to `/...` when `allowSameOriginRelative` is `true`, while strictly blocking control characters (`\r`, `\n`, `\0`), protocol-relative/UNC prefixes (`//`, `\\`, `/\`), and non-HTTP schemes (`javascript:`, `data:`, etc.). Strict callers with `allowSameOriginRelative=false` remain unchanged.
+  2. Hardened `generatePDF()` in `public/app.js` to check `response.ok && data.success && safePdfUrl`, safely handle non-JSON error responses, and surface `HTTP <status>` details instead of masking HTTP failures as `Unknown error`.
+  3. Normalized all 6 `downloadUrl` and `pdfUrl` API responses in `server.js` to `/reports/${encodeURIComponent(filename)}` so filenames containing spaces (e.g. `NFSA DateRange_Report_...`) also encode cleanly.
+  4. Verified via `node -c`, `verify_security_suite.js`, `live_http_security_test.js` (step 7b end-to-end Welfare PDF generation & authenticated download), `test-email-reports-history-sync.js`, and `test-all-schemes-receipt-pct.js` without disturbing the active `localhost:3000` server PID.
+
+### 2026-11-10 | Security Hardening: Comprehensive Zero-Breakage Portal, API, Scraper, Database & Frontend Security Upgrade
+
+Files: server.js, server/utils/security.js (new), server/data/directorySeeds.js (new), server/database/db.js, server/services/balancesReportGenerator.js, server/services/excelGenerator.js, server/services/icdsExcelGenerator.js, server/services/mdmExcelGenerator.js, server/services/welfareExcelGenerator.js, server/services/nfsaDaterangeExcelGenerator.js, server/services/advancedAnalytics/advancedAnalyticsExcelGenerator.js, server/services/pdfGenerator.js, server/services/icdsPdfGenerator.js, server/services/mdmPdfGenerator.js, server/services/welfarePdfGenerator.js, server/services/nfsaDaterangePdfGenerator.js, server/services/advancedAnalytics/advancedAnalyticsPdfGenerator.js, server/services/advancedAnalytics/advancedAnalyticsChartRenderer.js, server/services/gmail/auth.js, server/services/gmail/geminiAnalyzer.js, server/services/gmail/ingestion.js, server/services/gmail/rules.js, server/automation/scraper_v2.js, server/automation/icds_scraper.js, server/automation/mdm_scraper.js, server/automation/welfare_scraper.js, scripts/autoCloudSync.js, public/pds_security_client.js (new), public/index.html, public/app.js, public/supervision.html, public/supervision_logic.js, public/directory.html, public/ic_directory_logic.js, public/login.html, public/sw.js, .gitignore, .dockerignore, .env.example, package-lock.json, tests/test-email-reports-history-sync.js, PROJECT_DOCS.md
+Type: Security Hardening & Stability / Bug Fix
+Closes: ISSUE-001, ISSUE-072
+
+- ROOT CAUSE:
+  A full security review identified critical and high-risk weaknesses:
+  1. Hardcoded fallback `SESSION_SECRET` (`pds-lifting-dev-secret`) allowed session forgery if env vars were missing, and `express-session` + `rolling: true` + `session-file-store` had an async `store.touch()` vs `store.destroy()` race that could resurrect a session file after `/api/auth/logout`.
+  2. Open CORS (`origin: '*'`) with `credentials: true`, missing CSRF protection on state-changing routes, missing login brute-force throttling, unauthenticated telemetry on `/api/status`, and missing `requireAdmin` RBAC guards on `DELETE` and admin configuration/OAuth/AI/restart endpoints (`ISSUE-001`).
+  3. Hardcoded Gmail App Password in `public/supervision.html`, unignored sensitive files in `.gitignore`/`.dockerignore` (`.env`, `.token_secret.key`, DBs), API key query parameter in `geminiAnalyzer.js`, and password character logging in `scraper_v2.js`.
+  4. XSS / HTML-SVG interpolation sinks across frontend pages (`index.html`, `app.js`, `supervision.html`, `supervision_logic.js`, `directory.html`, `ic_directory_logic.js`) and all 7 HTML/PDF/Chart generators; CSV/Excel formula injection (`=`, `+`, `-`, `@`, `\t`, `\r`, `\n`) in exports; SSRF on Google Sheet URL fetch and OAuth redirect URIs; CRLF header injection on SMTP email inputs; `.env` newline injection; and `eval()` / shell-interpolated `git` execution in scrapers and `autoCloudSync.js`.
+  5. Latent fresh-DB crash in `server/database/db.js`: `CREATE INDEX idx_reports_scheme_generated` ran before `ALTER TABLE reports ADD COLUMN scheme` added the `scheme` column on empty SQLite initialization.
+
+- FIXES & IMPLEMENTATION:
+  1. **Security Utilities (`server/utils/security.js` & `public/pds_security_client.js`)**:
+     - Added HTML/attribute escaping, CR/LF/Tab-safe CSV/spreadsheet cell neutralization, CRLF stripping, strict RFC email list validation, `.env` injection validation, Google Sheets SSRF ID extraction (`docs.google.com/spreadsheets`), OAuth redirect URI validation, and automatic synchronizer `X-CSRF-Token` fetch injection on same-origin mutating browser requests.
+  2. **Authentication, Session, RBAC, CORS & Headers (`server.js`)**:
+     - Disabled `X-Powered-By`; added CSPRNG ephemeral secret fallback or fail-closed `STRICT_PRODUCTION_SECRETS=true`; prevented post-logout session resurrection via `markSessionRevoked` / `isSessionRevoked` wrapping `sessionStore.get/set/touch`; added session regeneration on login (`rememberMe` 30d / 1d), `SameSite=Lax`, `HttpOnly`, and optional `FORCE_SECURE_COOKIE`.
+     - Added sliding-window login brute-force limiter (10 failures / 15m per IP+user, 25 / IP -> HTTP 429 + `Retry-After`), synchronizer CSRF protection (`/api/auth/csrf` + `verifyCsrf`), `requireAdmin` RBAC across delete/schedule/config/OAuth/AI/restart/test-data routes, explicit CORS origin allowlist (Render + `PUBLIC_BASE_URL` + localhost + `CORS_ORIGIN`), CSP Report-Only + defensive headers, minimal unauthenticated `/api/status`, and safe non-leaking production error responses.
+  3. **Input Validation, SSRF, Email, `.env`, Scraper & Export Hardening**:
+     - Protected Google Sheet fetch (`extractGoogleSheetId` SSRF allowlist), Gmail OAuth state + trusted redirects, `.env` key/value sanitizer, `x-goog-api-key` Gemini header, `0600` `.token_secret.key` permissions + `STRICT_PRODUCTION_SECRETS` check, non-shell `execFile` in `autoCloudSync.js`, removed `eval()` in scrapers and password-char debug logging, and applied `escapeHtml` / `sanitizeSpreadsheetCell` across all 13 PDF/Chart/Excel generators.
+     - Fixed fresh-DB index initialization order in `server/database/db.js` so `idx_reports_scheme_generated` runs after `ALTER TABLE reports ADD COLUMN scheme`.
+  4. **Frontend, PWA & Dependency Hardening**:
+     - Removed hardcoded Gmail App Password from `public/supervision.html`; moved `SEED_BRANCHES` / `SEED_ISSUE_CENTERS` to authenticated `/api/directory/seeds`; escaped dynamic DOM templates & sanitized CSV exports; restricted `public/sw.js` caching away from authenticated `/api/` responses; updated `.gitignore`, `.dockerignore`, and `.env.example`.
+     - Ran `npm audit fix` without `--force` (45 -> 36 vulnerabilities; **0 critical** remaining; `express@4.22.3` and `exceljs@3.10.0` verified working; remaining 36 require `--force` major semver upgrades and are mitigated at runtime).
+  5. **Verification**:
+     - Verified `verify_security_suite.js`, `live_http_security_test.js` (isolated PORT 3099 fresh DB + 8 live HTTP checks incl. logout anti-resurrection), `node -c` across 146 runtime `.js` files, `vm.Script` inline HTML `<script>` checks across all 4 HTML pages, and existing test suites (`test-report-validator.js`, `test-health-score.js`, `test-all-schemes-receipt-pct.js`, `test-email-reports-history-sync.js`, `test-nfsa-diff-column.js`, `test-advanced-analytics.js`).
 
 ### 2026-11-05 | Bug Fix: Resolving Cryptic net::ERR_BLOCKED_BY_CLIENT & Handling Government Portal Connection Refusal Gracefully
 
@@ -1663,7 +1940,6 @@ Closes: ISSUE-047
 ### 2026-10-04 | Comprehensive Supervision Testing, Multi-Scenario Dummy Dataset & 1-Click Safe Cleanup
 
 Files: server/database/db.js, server.js, public/supervision.html, public/supervision_logic.js, tests/test-supervision-full-suite.js, tests/test-ui-supervision-browser.js, PROJECT_DOCS.md
----
 
 ## 20. CHANGE LOG (DATEWISE)
 

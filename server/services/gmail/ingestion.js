@@ -11,6 +11,7 @@ const path = require('path');
 const { getAuthenticatedGmailClient } = require('./auth');
 const { isNoiseEmail, evaluateTriageRules } = require('./rules');
 const { parseOfficialEmail } = require('./parser');
+const { resolveSafeChildPath } = require('../../utils/security');
 
 /**
  * Recursively extracts plain text or HTML body from Gmail message payload
@@ -322,14 +323,18 @@ async function syncOfficialEmails(db, options = {}) {
         ]);
 
         // Save downloaded attachments to disk and record in task_attachments
-        const taskFolder = path.join(storageBaseDir, taskId);
+        const taskFolder = resolveSafeChildPath(storageBaseDir, taskId);
         if (!fs.existsSync(taskFolder)) {
           fs.mkdirSync(taskFolder, { recursive: true });
         }
 
         for (const att of downloadedAttachments) {
-          const safeFilename = att.filename.replace(/[^a-zA-Z0-9._-]/g, '_');
-          const filePath = path.join(taskFolder, safeFilename);
+          const safeBase = (path.basename(String(att.filename || 'attachment'))
+            .replace(/[^a-zA-Z0-9._-]/g, '_')
+            .replace(/^\.+/, '')) || 'attachment';
+          const uniquePrefix = `${Date.now()}_${Math.random().toString(36).slice(2, 8)}_`;
+          const safeFilename = `${uniquePrefix}${safeBase}`.slice(0, 180);
+          const filePath = resolveSafeChildPath(taskFolder, safeFilename);
           fs.writeFileSync(filePath, att.buffer);
 
           await db.run(`

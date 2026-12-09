@@ -44,15 +44,20 @@ function getOAuth2Client(customRedirectUri = null) {
 /**
  * Generates the Google OAuth authorization URL
  * @param {string} [redirectUri] Optional redirect URI
+ * @param {string} [state] CSRF state token
  */
-function getAuthUrl(redirectUri = null) {
+function getAuthUrl(redirectUri = null, state = null) {
   const oauth2Client = getOAuth2Client(redirectUri);
-  return oauth2Client.generateAuthUrl({
+  const authOptions = {
     access_type: 'offline', // Requests refresh_token
     prompt: 'consent',     // Forces consent prompt so refresh_token is always returned
     scope: SCOPES,
     include_granted_scopes: true
-  });
+  };
+  if (state) {
+    authOptions.state = state;
+  }
+  return oauth2Client.generateAuthUrl(authOptions);
 }
 
 /**

@@ -1,5 +1,6 @@
 <!DOCTYPE html>
 <html lang="en">
+
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
@@ -18,7 +19,9 @@
             --error-color: #ef4444;
         }
 
-        *, *::before, *::after {
+        *,
+        *::before,
+        *::after {
             margin: 0;
             padding: 0;
             box-sizing: border-box;
@@ -31,6 +34,7 @@
             background: rgba(99, 102, 241, 0.4) !important;
             color: #ffffff !important;
         }
+
         ::-moz-selection {
             background: rgba(99, 102, 241, 0.4) !important;
             color: #ffffff !important;
@@ -56,7 +60,7 @@
             opacity: 0.6;
             animation: float 10s infinite ease-in-out alternate;
         }
-        
+
         .blob-1 {
             top: -10%;
             left: -10%;
@@ -77,8 +81,13 @@
         }
 
         @keyframes float {
-            0% { transform: translate(0, 0) scale(1); }
-            100% { transform: translate(50px, 50px) scale(1.1); }
+            0% {
+                transform: translate(0, 0) scale(1);
+            }
+
+            100% {
+                transform: translate(50px, 50px) scale(1.1);
+            }
         }
 
         .login-container {
@@ -192,7 +201,7 @@
             transition: all 0.2s ease;
         }
 
-        .checkbox-container input:checked ~ .checkmark {
+        .checkbox-container input:checked~.checkmark {
             background-color: var(--primary);
             border-color: var(--primary);
         }
@@ -207,7 +216,7 @@
             display: none;
         }
 
-        .checkbox-container input:checked ~ .checkmark::after {
+        .checkbox-container input:checked~.checkmark::after {
             display: block;
         }
 
@@ -235,7 +244,7 @@
             transform: translateY(-2px);
             box-shadow: 0 10px 20px -10px var(--primary);
         }
-        
+
         .login-btn:active {
             transform: translateY(0);
         }
@@ -262,7 +271,9 @@
         }
 
         @keyframes spin {
-            to { transform: rotate(360deg); }
+            to {
+                transform: rotate(360deg);
+            }
         }
 
         .error-message {
@@ -278,12 +289,23 @@
         }
 
         @keyframes shake {
-            0%, 100% { transform: translateX(0); }
-            25% { transform: translateX(-5px); }
-            75% { transform: translateX(5px); }
+
+            0%,
+            100% {
+                transform: translateX(0);
+            }
+
+            25% {
+                transform: translateX(-5px);
+            }
+
+            75% {
+                transform: translateX(5px);
+            }
         }
     </style>
 </head>
+
 <body>
 
     <div class="blob blob-1"></div>
@@ -291,9 +313,14 @@
 
     <div class="login-container">
         <div class="header" style="text-align:center;">
-            <img src="./mpscsc_logo.png" alt="MPSCSC Logo" style="width:72px; height:72px; object-fit:contain; margin:0 auto 14px auto; display:block; filter: drop-shadow(0 6px 12px rgba(0,0,0,0.35));">
-            <h1 style="font-size:20px; font-weight:800; color:#ffffff; margin-bottom:4px; font-family:'Outfit',sans-serif; letter-spacing:0.3px;">म.प्र. स्टेट सिविल सप्लाईज़ कार्पो. लि.</h1>
-            <p style="font-weight:600; color:rgba(255,255,255,0.7); font-size:12px; margin-top:2px; letter-spacing:0.5px;">PDS LIFTING REPORT AUTOMATION PORTAL — DISTRICT BETUL</p>
+            <img src="./mpscsc_logo.png" alt="MPSCSC Logo"
+                style="width:72px; height:72px; object-fit:contain; margin:0 auto 14px auto; display:block; filter: drop-shadow(0 6px 12px rgba(0,0,0,0.35));">
+            <h1
+                style="font-size:20px; font-weight:800; color:#ffffff; margin-bottom:4px; font-family:'Outfit',sans-serif; letter-spacing:0.3px;">
+                म.प्र. स्टेट सिविल सप्लाईज़ कार्पो. लि.</h1>
+            <p
+                style="font-weight:600; color:rgba(255,255,255,0.7); font-size:12px; margin-top:2px; letter-spacing:0.5px;">
+                PDS LIFTING REPORT AUTOMATION PORTAL — DISTRICT BETUL</p>
         </div>
 
         <div id="errorMessage" class="error-message">
@@ -303,17 +330,19 @@
         <form id="loginForm">
             <div class="form-group">
                 <label for="username">Username</label>
-                <input type="text" id="username" class="form-control" placeholder="Enter your username" required autocomplete="username">
+                <input type="text" id="username" class="form-control" placeholder="Enter your username" required
+                    autocomplete="username">
             </div>
 
             <div class="form-group">
                 <label for="password">Password</label>
-                <input type="password" id="password" class="form-control" placeholder="••••••••" required autocomplete="current-password">
+                <input type="password" id="password" class="form-control" placeholder="••••••••" required
+                    autocomplete="current-password">
             </div>
 
             <div class="options">
                 <label class="checkbox-container">
-                    <input type="checkbox" id="rememberMe">
+                    <input type="checkbox" id="rememberMe" checked>
                     <div class="checkmark"></div>
                     Remember me for 30 days
                 </label>
@@ -325,25 +354,40 @@
             </button>
         </form>
 
-        <div style="margin-top:24px; padding-top:16px; border-top:1px solid rgba(255,255,255,0.1); text-align:center; font-size:12px; color:rgba(255,255,255,0.7); font-weight:500;">
+        <div
+            style="margin-top:24px; padding-top:16px; border-top:1px solid rgba(255,255,255,0.1); text-align:center; font-size:12px; color:rgba(255,255,255,0.7); font-weight:500;">
             Created & Maintained by <strong style="color:#a5b4fc; font-weight:700;">Vikhyat Hindoliya</strong><br>
             <span style="font-size:11px; opacity:0.75;">MPSCSC District Office Betul</span>
         </div>
     </div>
 
     <script>
+        (function initRememberMe() {
+            const rememberMeInput = document.getElementById('rememberMe');
+            if (!rememberMeInput) return;
+            const savedPref = localStorage.getItem('pds_remember_me');
+            if (savedPref !== null) {
+                rememberMeInput.checked = (savedPref === 'true');
+            }
+        })();
+
         document.getElementById('loginForm').addEventListener('submit', async (e) => {
             e.preventDefault();
-            
+
             const usernameInput = document.getElementById('username');
             const passwordInput = document.getElementById('password');
             const rememberMeInput = document.getElementById('rememberMe');
             const loginBtn = document.getElementById('loginBtn');
             const errorMsg = document.getElementById('errorMessage');
 
+            // Save user remember-me preference
+            if (rememberMeInput) {
+                localStorage.setItem('pds_remember_me', rememberMeInput.checked ? 'true' : 'false');
+            }
+
             // Reset error
             errorMsg.style.display = 'none';
-            
+
             // Set loading state
             loginBtn.classList.add('loading');
 
@@ -367,7 +411,7 @@
                     window.location.href = '/index.html';
                 } else {
                     // Show error
-                    errorMsg.textContent = data.error || 'Invalid credentials';
+                    errorMsg.textContent = data.message || data.error || 'Invalid credentials';
                     errorMsg.style.display = 'block';
                     loginBtn.classList.remove('loading');
                 }
@@ -379,4 +423,5 @@
         });
     </script>
 </body>
+
 </html>

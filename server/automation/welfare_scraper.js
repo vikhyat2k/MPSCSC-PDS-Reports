@@ -1,5 +1,6 @@
 const path = require('path');
 const fs = require('fs');
+const { isScmPortalUrl } = require('../utils/security');
 
 let _puppeteer = null;
 function getPuppeteer() {
@@ -37,26 +38,30 @@ class WelfareScraper {
     async init(headless = true) {
         console.log(`🚀 [Welfare] Initializing browser (headless: ${headless})...`);
         const puppeteer = getPuppeteer();
+        const browserArgs = [
+            '--no-sandbox',
+            '--disable-setuid-sandbox',
+            '--disable-dev-shm-usage',
+            '--hide-scrollbars',
+            '--mute-audio',
+            '--disable-blink-features=AutomationControlled',
+            '--disable-http2'
+        ];
+        if (isScmPortalUrl(this.WELFARE_URL)) {
+            browserArgs.push('--ignore-certificate-errors');
+        }
         this.browser = await puppeteer.launch({
-            headless: 'new',
-            args: [
-                '--no-sandbox', 
-                '--disable-setuid-sandbox', 
-                '--disable-dev-shm-usage', 
-                '--hide-scrollbars', 
-                '--mute-audio',
-                '--disable-blink-features=AutomationControlled',
-                '--ignore-certificate-errors'
-            ],
+            headless: headless ? 'new' : false,
+            args: browserArgs,
             defaultViewport: { width: 1280, height: 900 }
         });
         this.page = await this.browser.newPage();
-    
-    // Auto-dismiss any javascript alerts to prevent Puppeteer from hanging
-    this.page.on('dialog', async dialog => {
-      console.log('⚠️ Handled alert dialog:', dialog.message());
-      await dialog.accept().catch(() => {});
-    });
+
+        // Auto-dismiss any javascript alerts to prevent Puppeteer from hanging
+        this.page.on('dialog', async dialog => {
+            console.log('⚠️ Handled alert dialog:', dialog.message());
+            await dialog.accept().catch(() => { });
+        });
         this.page.setDefaultTimeout(30000);
 
         // Intercept and abort unnecessary requests to speed up load
@@ -85,7 +90,7 @@ class WelfareScraper {
                 }
             }
         });
-        
+
         // Set identity and headers
         await this.page.setUserAgent('Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/121.0.0.0 Safari/537.36');
         await this.page.setExtraHTTPHeaders({
@@ -313,7 +318,7 @@ class WelfareScraper {
                 const dbgHtml = await this.page.content();
                 fs.writeFileSync(path.join(this.logsDir, 'welfare_btn_missing_debug.html'), dbgHtml);
                 console.log('   Saved debug HTML: welfare_btn_missing_debug.html');
-            } catch (_) {}
+            } catch (_) { }
             throw new Error('"Get Report" button not found on Welfare portal. The page may not have loaded correctly.');
         }
 
@@ -332,7 +337,7 @@ class WelfareScraper {
         }
 
         await this._waitForLoading();
-        
+
         // Wait for #distreport or #detailsED or "No data found"
         await this.page.waitForFunction(() => {
             const dr = document.getElementById('distreport');
@@ -358,7 +363,7 @@ class WelfareScraper {
             });
             await this._waitForLoading();
             await new Promise(r => setTimeout(r, 1000));
-            
+
             noData = await this.page.evaluate(() => {
                 const dr = document.getElementById('distreport') || document.getElementById('detailsED');
                 if (!dr) return false;
@@ -478,15 +483,15 @@ class WelfareScraper {
     async _getDepotList() {
         console.log('   Using hardcoded Welfare ISSUE_POINTS to avoid government portal depot list corruption...');
         const ISSUE_POINTS = [
-            { id: '2331001',   name: 'Betul' },
-            { id: '2331002',   name: 'Bhainsdehi' },
-            { id: '2331003',   name: 'Athner' },
-            { id: '2331004',   name: 'Multai' },
+            { id: '2331001', name: 'Betul' },
+            { id: '2331002', name: 'Bhainsdehi' },
+            { id: '2331003', name: 'Athner' },
+            { id: '2331004', name: 'Multai' },
             { id: '233100401', name: 'Shahpur' },
             { id: '233100406', name: 'Ghoradongri' },
-            { id: '2331005',   name: 'BHIMPUR' },
-            { id: '2331006',   name: 'PATTAN' },
-            { id: '2331007',   name: 'AMLA' }
+            { id: '2331005', name: 'BHIMPUR' },
+            { id: '2331006', name: 'PATTAN' },
+            { id: '2331007', name: 'AMLA' }
         ];
 
         return ISSUE_POINTS.map((d, index) => ({
@@ -526,7 +531,7 @@ class WelfareScraper {
             await this.page.waitForFunction(() => {
                 const t = document.getElementById('instreportdd');
                 return t && t.querySelectorAll('tr').length > 1;
-            }, { timeout: 35000 }).catch(() => {});
+            }, { timeout: 35000 }).catch(() => { });
 
             const shopsResult = await this.page.evaluate((depotNameStr) => {
                 const table = document.getElementById('instreportdd');
@@ -610,7 +615,7 @@ class WelfareScraper {
                 const html = await this.page.content();
                 fs.writeFileSync(path.join(this.logsDir, `welfare_fps_depot${depot.slNo}_debug.html`), html);
                 console.log(`   Saved debug HTML: welfare_fps_depot${depot.slNo}_debug.html`);
-            } catch (_) {}
+            } catch (_) { }
         }
 
         console.log(`   Extracted ${extractedShops.length} institutes for ${depot.depotName || depot.name}`);

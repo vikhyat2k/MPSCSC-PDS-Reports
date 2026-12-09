@@ -1,5 +1,6 @@
 <!DOCTYPE html>
 <html lang="en-GB">
+
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
@@ -7,488 +8,620 @@
     <link rel="stylesheet" href="./theme.css">
     <link rel="stylesheet" href="./styles.css">
     <link rel="stylesheet" href="./directory.css">
-    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Outfit:wght@500;600;700;800&family=Noto+Sans+Devanagari:wght@400;500;600;700&display=swap" rel="stylesheet">
+    <link
+        href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Outfit:wght@500;600;700;800&family=Noto+Sans+Devanagari:wght@400;500;600;700&display=swap"
+        rel="stylesheet">
     <script>
-        (function(){
+        (function () {
             var s = localStorage.getItem('pds-theme');
-            if (s === 'light') document.documentElement.setAttribute('data-theme','light');
+            if (s === 'light') document.documentElement.setAttribute('data-theme', 'light');
         })();
     </script>
+    <script src="./pds_security_client.js?v=5.2"></script>
 </head>
+
 <body>
-<div class="bg-blob blob-1"></div>
-<div class="bg-blob blob-2"></div>
-<div class="bg-blob blob-3"></div>
+    <div class="bg-blob blob-1"></div>
+    <div class="bg-blob blob-2"></div>
+    <div class="bg-blob blob-3"></div>
 
-<div class="app-wrapper" id="appWrapper">
+    <div class="app-wrapper" id="appWrapper">
 
-<!-- ── SIDEBAR ────────────────────────────────────────── -->
-<aside class="app-sidebar" id="appSidebar">
-    <div class="sidebar-header">
-        <img src="./mpscsc_logo.png" alt="MPSCSC" class="sidebar-logo-img">
-        <div class="sidebar-brand">
-            <span class="sidebar-brand-name">IC Directory</span>
-            <span class="sidebar-brand-sub">Issue Center Module</span>
-        </div>
-    </div>
-
-    <nav class="sidebar-nav">
-        <div class="nav-section-label">DIRECTORY</div>
-
-        <a class="nav-item active" id="dir-nav-dashboard" onclick="showView('dashboard',this)">
-            <svg class="nav-icon" viewBox="0 0 24 24"><path d="M3 9l9-7 9 7v11a2 2 0 01-2 2H5a2 2 0 01-2-2z"/><polyline points="9 22 9 12 15 12 15 22"/></svg>
-            <span class="nav-label">Dashboard</span>
-        </a>
-        <a class="nav-item" id="dir-nav-branches" onclick="showView('branches',this)">
-            <svg class="nav-icon" viewBox="0 0 24 24"><path d="M3 21h18M9 21V7l6-4v18M9 11h6M9 15h6"/></svg>
-            <span class="nav-label">MPWLC Branches</span>
-        </a>
-        <a class="nav-item" id="dir-nav-issueCenters" onclick="showView('issueCenters',this)">
-            <svg class="nav-icon" viewBox="0 0 24 24"><path d="M6 2L3 6v14a2 2 0 002 2h14a2 2 0 002-2V6l-3-4z"/><line x1="3" y1="6" x2="21" y2="6"/><path d="M16 10a4 4 0 01-8 0"/></svg>
-            <span class="nav-label">Issue Centers</span>
-        </a>
-        <a class="nav-item" id="dir-nav-godowns" onclick="showView('godowns',this)">
-            <svg class="nav-icon" viewBox="0 0 24 24"><rect x="2" y="7" width="20" height="14" rx="2"/><path d="M16 21V5a2 2 0 00-2-2h-4a2 2 0 00-2 2v16"/></svg>
-            <span class="nav-label">MPWLC Godowns</span>
-        </a>
-        <a class="nav-item" id="dir-nav-transporters" onclick="showView('transporters',this)">
-            <svg class="nav-icon" viewBox="0 0 24 24"><path d="M1 3h15v13H1zM16 8h4l3 3v5h-7V8z"/><circle cx="5.5" cy="18.5" r="2.5"/><circle cx="18.5" cy="18.5" r="2.5"/></svg>
-            <span class="nav-label">Transporters</span>
-        </a>
-
-        <div class="sidebar-divider"></div>
-        <div class="nav-section-label">TOOLS</div>
-
-        <a class="nav-item" id="dir-nav-hierarchy" onclick="showView('hierarchy',this)">
-            <svg class="nav-icon" viewBox="0 0 24 24"><path d="M12 2L2 7l10 5 10-5-10-5zM2 17l10 5 10-5M2 12l10 5 10-5"/></svg>
-            <span class="nav-label">Hierarchy Map</span>
-        </a>
-        <a class="nav-item" id="dir-nav-reports" onclick="showView('reports',this)">
-            <svg class="nav-icon" viewBox="0 0 24 24"><path d="M14 2H6a2 2 0 00-2 2v16a2 2 0 002 2h12a2 2 0 002-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/><polyline points="10 9 9 9 8 9"/></svg>
-            <span class="nav-label">Reports & Export</span>
-        </a>
-
-        <a class="nav-item" href="supervision.html">
-            <svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M9 5H7a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2V7a2 2 0 00-2-2h-2M9 5a2 2 0 002 2h2a2 2 0 002-2M9 5a2 2 0 012-2h2a2 2 0 012 2m-6 9l2 2 4-4"/></svg>
-            <span class="nav-label">निगरानी एवं समीक्षा</span>
-        </a>
-
-        <div class="sidebar-divider"></div>
-
-        <a class="nav-item" href="index.html">
-            <svg class="nav-icon" viewBox="0 0 24 24"><path d="M19 12H5M12 19l-7-7 7-7"/></svg>
-            <span class="nav-label">Back to PDS Portal</span>
-        </a>
-    </nav>
-
-    <div class="sidebar-bottom">
-        <div class="sidebar-system-pill">
-            <div class="pulse-dot"></div>
-            <span class="nav-label">Directory Active</span>
-        </div>
-    </div>
-</aside>
-
-<!-- ── APP SHELL ──────────────────────────────────────── -->
-<div class="app-shell">
-    <header class="app-header">
-        <button class="header-toggle-btn" onclick="toggleSidebar()" title="Toggle sidebar">
-            <svg viewBox="0 0 24 24" stroke="currentColor" fill="none" stroke-width="2" stroke-linecap="round">
-                <line x1="3" y1="6" x2="21" y2="6"/><line x1="3" y1="12" x2="21" y2="12"/><line x1="3" y1="18" x2="21" y2="18"/>
-            </svg>
-        </button>
-        <div class="header-breadcrumb">
-            <img src="./mpscsc_logo.png" alt="" class="header-logo-mini">
-            <div class="header-org-block">
-                <span class="header-org">Issue Center Directory — MPSCSC Betul</span>
-                <span class="header-loc">📍 Operational Coordination Module</span>
-            </div>
-        </div>
-        <!-- Global search -->
-        <div class="header-search" id="globalSearchWrap">
-            <svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.35-4.35"/></svg>
-            <input class="search-input" id="globalSearchInput" placeholder="Search branches, centers, godowns, transporters…" oninput="globalSearch(this.value)" autocomplete="off">
-        </div>
-        <div class="header-right">
-            <div class="header-live">
-                <div class="pulse-dot"></div>
-                <span id="dir-live-clock">--:--:--</span>
-            </div>
-            <button class="theme-toggle-btn" onclick="toggleTheme()">
-                <span id="dirThemeIcon">☀️</span>
-                <span id="dirThemeLabel">Day</span>
-            </button>
-            <div class="user-avatar" title="District Admin">U</div>
-        </div>
-    </header>
-
-    <main class="app-main">
-        <div class="container">
-
-        <!-- ══ GLOBAL SEARCH RESULTS ══ -->
-        <section id="view-search" class="dir-view" style="display:none;">
-            <div class="dir-page-header">
-                <div>
-                    <div class="dir-page-title">🔍 Search Results</div>
-                    <div class="dir-page-subtitle" id="searchResultsDesc">Searching…</div>
-                </div>
-                <button class="btn btn-secondary btn-sm" onclick="clearSearch()">✕ Clear Search</button>
-            </div>
-            <div id="searchResultsContainer"></div>
-        </section>
-
-        <!-- ══ DASHBOARD ══ -->
-        <section id="view-dashboard" class="dir-view">
-            <div class="dir-page-header">
-                <div>
-                    <div class="dir-page-title">📊 Directory Dashboard</div>
-                    <div class="dir-page-subtitle">Centralized operational mapping — Issue Centers, Branches, Godowns & Transporters</div>
-                </div>
-                <div class="dir-page-actions">
-                    <button class="btn btn-secondary btn-sm" onclick="syncTransporters()">🔄 Sync Transporters</button>
-                    <button class="btn btn-primary btn-sm" onclick="openAddModal('issueCenter')">+ Add Issue Center</button>
+        <!-- ── SIDEBAR ────────────────────────────────────────── -->
+        <aside class="app-sidebar" id="appSidebar">
+            <div class="sidebar-header">
+                <img src="./mpscsc_logo.png" alt="MPSCSC" class="sidebar-logo-img">
+                <div class="sidebar-brand">
+                    <span class="sidebar-brand-name">IC Directory</span>
+                    <span class="sidebar-brand-sub">Issue Center Module</span>
                 </div>
             </div>
 
-            <!-- Stats -->
-            <div class="dir-stats-grid">
-                <div class="dir-stat" style="--entity-color:#6366f1" onclick="showView('branches',document.getElementById('dir-nav-branches'))">
-                    <div class="dir-stat-icon">🏢</div>
-                    <div>
-                        <div class="dir-stat-label">MPWLC Branches</div>
-                        <div class="dir-stat-value" id="ds-branches">0</div>
-                        <div class="dir-stat-sub">Click to view</div>
-                    </div>
-                </div>
-                <div class="dir-stat" style="--entity-color:#f26b2b" onclick="showView('issueCenters',document.getElementById('dir-nav-issueCenters'))">
-                    <div class="dir-stat-icon">🏪</div>
-                    <div>
-                        <div class="dir-stat-label">Issue Centers</div>
-                        <div class="dir-stat-value" id="ds-ics">0</div>
-                        <div class="dir-stat-sub">Click to view</div>
-                    </div>
-                </div>
-                <div class="dir-stat" style="--entity-color:#06b6d4" onclick="showView('godowns',document.getElementById('dir-nav-godowns'))">
-                    <div class="dir-stat-icon">🏭</div>
-                    <div>
-                        <div class="dir-stat-label">Godowns</div>
-                        <div class="dir-stat-value" id="ds-godowns">0</div>
-                        <div class="dir-stat-sub">Click to view</div>
-                    </div>
-                </div>
-                <div class="dir-stat" style="--entity-color:#10b981" onclick="showView('transporters',document.getElementById('dir-nav-transporters'))">
-                    <div class="dir-stat-icon">🚛</div>
-                    <div>
-                        <div class="dir-stat-label">Transporters</div>
-                        <div class="dir-stat-value" id="ds-transporters">0</div>
-                        <div class="dir-stat-sub">Click to view</div>
-                    </div>
+            <nav class="sidebar-nav">
+                <div class="nav-section-label">DIRECTORY</div>
+
+                <a class="nav-item active" id="dir-nav-dashboard" onclick="showView('dashboard',this)">
+                    <svg class="nav-icon" viewBox="0 0 24 24">
+                        <path d="M3 9l9-7 9 7v11a2 2 0 01-2 2H5a2 2 0 01-2-2z" />
+                        <polyline points="9 22 9 12 15 12 15 22" />
+                    </svg>
+                    <span class="nav-label">Dashboard</span>
+                </a>
+                <a class="nav-item" id="dir-nav-branches" onclick="showView('branches',this)">
+                    <svg class="nav-icon" viewBox="0 0 24 24">
+                        <path d="M3 21h18M9 21V7l6-4v18M9 11h6M9 15h6" />
+                    </svg>
+                    <span class="nav-label">MPWLC Branches</span>
+                </a>
+                <a class="nav-item" id="dir-nav-issueCenters" onclick="showView('issueCenters',this)">
+                    <svg class="nav-icon" viewBox="0 0 24 24">
+                        <path d="M6 2L3 6v14a2 2 0 002 2h14a2 2 0 002-2V6l-3-4z" />
+                        <line x1="3" y1="6" x2="21" y2="6" />
+                        <path d="M16 10a4 4 0 01-8 0" />
+                    </svg>
+                    <span class="nav-label">Issue Centers</span>
+                </a>
+                <a class="nav-item" id="dir-nav-godowns" onclick="showView('godowns',this)">
+                    <svg class="nav-icon" viewBox="0 0 24 24">
+                        <rect x="2" y="7" width="20" height="14" rx="2" />
+                        <path d="M16 21V5a2 2 0 00-2-2h-4a2 2 0 00-2 2v16" />
+                    </svg>
+                    <span class="nav-label">MPWLC Godowns</span>
+                </a>
+                <a class="nav-item" id="dir-nav-transporters" onclick="showView('transporters',this)">
+                    <svg class="nav-icon" viewBox="0 0 24 24">
+                        <path d="M1 3h15v13H1zM16 8h4l3 3v5h-7V8z" />
+                        <circle cx="5.5" cy="18.5" r="2.5" />
+                        <circle cx="18.5" cy="18.5" r="2.5" />
+                    </svg>
+                    <span class="nav-label">Transporters</span>
+                </a>
+
+                <div class="sidebar-divider"></div>
+                <div class="nav-section-label">TOOLS</div>
+
+                <a class="nav-item" id="dir-nav-hierarchy" onclick="showView('hierarchy',this)">
+                    <svg class="nav-icon" viewBox="0 0 24 24">
+                        <path d="M12 2L2 7l10 5 10-5-10-5zM2 17l10 5 10-5M2 12l10 5 10-5" />
+                    </svg>
+                    <span class="nav-label">Hierarchy Map</span>
+                </a>
+                <a class="nav-item" id="dir-nav-reports" onclick="showView('reports',this)">
+                    <svg class="nav-icon" viewBox="0 0 24 24">
+                        <path d="M14 2H6a2 2 0 00-2 2v16a2 2 0 002 2h12a2 2 0 002-2V8z" />
+                        <polyline points="14 2 14 8 20 8" />
+                        <line x1="16" y1="13" x2="8" y2="13" />
+                        <line x1="16" y1="17" x2="8" y2="17" />
+                        <polyline points="10 9 9 9 8 9" />
+                    </svg>
+                    <span class="nav-label">Reports & Export</span>
+                </a>
+
+                <a class="nav-item" href="supervision.html">
+                    <svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                        <path
+                            d="M9 5H7a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2V7a2 2 0 00-2-2h-2M9 5a2 2 0 002 2h2a2 2 0 002-2M9 5a2 2 0 012-2h2a2 2 0 012 2m-6 9l2 2 4-4" />
+                    </svg>
+                    <span class="nav-label">निगरानी एवं समीक्षा</span>
+                </a>
+
+                <div class="sidebar-divider"></div>
+
+                <a class="nav-item" href="index.html">
+                    <svg class="nav-icon" viewBox="0 0 24 24">
+                        <path d="M19 12H5M12 19l-7-7 7-7" />
+                    </svg>
+                    <span class="nav-label">Back to PDS Portal</span>
+                </a>
+            </nav>
+
+            <div class="sidebar-bottom">
+                <div class="sidebar-system-pill">
+                    <div class="pulse-dot"></div>
+                    <span class="nav-label">Directory Active</span>
                 </div>
             </div>
+        </aside>
 
-            <!-- Quick Actions -->
-            <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:12px;margin-bottom:24px;">
-                <button class="btn btn-secondary" style="justify-content:flex-start;gap:10px;padding:14px 18px;" onclick="openAddModal('branch')">
-                    <span style="font-size:20px;">🏢</span><div style="text-align:left;"><div style="font-size:13px;font-weight:700;">Add MPWLC Branch</div><div style="font-size:11px;color:var(--text-muted);">Register new branch</div></div>
+        <!-- ── APP SHELL ──────────────────────────────────────── -->
+        <div class="app-shell">
+            <header class="app-header">
+                <button class="header-toggle-btn" onclick="toggleSidebar()" title="Toggle sidebar">
+                    <svg viewBox="0 0 24 24" stroke="currentColor" fill="none" stroke-width="2" stroke-linecap="round">
+                        <line x1="3" y1="6" x2="21" y2="6" />
+                        <line x1="3" y1="12" x2="21" y2="12" />
+                        <line x1="3" y1="18" x2="21" y2="18" />
+                    </svg>
                 </button>
-                <button class="btn btn-secondary" style="justify-content:flex-start;gap:10px;padding:14px 18px;" onclick="openAddModal('godown')">
-                    <span style="font-size:20px;">🏭</span><div style="text-align:left;"><div style="font-size:13px;font-weight:700;">Add Godown</div><div style="font-size:11px;color:var(--text-muted);">Register warehouse</div></div>
-                </button>
-                <button class="btn btn-secondary" style="justify-content:flex-start;gap:10px;padding:14px 18px;" onclick="openAddModal('issueCenter')">
-                    <span style="font-size:20px;">🏪</span><div style="text-align:left;"><div style="font-size:13px;font-weight:700;">Add Issue Center</div><div style="font-size:11px;color:var(--text-muted);">Register MPSCSC center</div></div>
-                </button>
-                <button class="btn btn-secondary" style="justify-content:flex-start;gap:10px;padding:14px 18px;" onclick="showView('hierarchy',document.getElementById('dir-nav-hierarchy'))">
-                    <span style="font-size:20px;">🌳</span><div style="text-align:left;"><div style="font-size:13px;font-weight:700;">Hierarchy Map</div><div style="font-size:11px;color:var(--text-muted);">View full org tree</div></div>
-                </button>
-            </div>
-
-            <!-- Org hierarchy summary -->
-            <div class="card" style="margin-bottom:0;padding:20px 24px;">
-                <div class="card-title" style="font-size:15px;margin-bottom:16px;">📋 Organizational Hierarchy</div>
-                <div style="display:flex;align-items:center;gap:0;flex-wrap:wrap;row-gap:12px;">
-                    <div style="text-align:center;padding:12px 20px;background:rgba(99,102,241,0.08);border:1px solid rgba(99,102,241,0.2);border-radius:var(--radius-md);">
-                        <div style="font-size:20px;">🏢</div>
-                        <div style="font-size:12px;font-weight:700;color:#6366f1;margin-top:4px;">MPWLC Branch</div>
-                        <div style="font-size:10px;color:var(--text-muted);">शाखा प्रबंधक</div>
-                    </div>
-                    <div style="padding:0 8px;color:var(--text-muted);font-size:18px;">→</div>
-                    <div style="text-align:center;padding:12px 20px;background:rgba(6,182,212,0.08);border:1px solid rgba(6,182,212,0.2);border-radius:var(--radius-md);">
-                        <div style="font-size:20px;">🏭</div>
-                        <div style="font-size:12px;font-weight:700;color:#06b6d4;margin-top:4px;">MPWLC Godown</div>
-                        <div style="font-size:10px;color:var(--text-muted);">Warehouse / Depot</div>
-                    </div>
-                    <div style="padding:0 8px;color:var(--text-muted);font-size:18px;">→</div>
-                    <div style="text-align:center;padding:12px 20px;background:rgba(242,107,43,0.08);border:1px solid rgba(242,107,43,0.2);border-radius:var(--radius-md);">
-                        <div style="font-size:20px;">🏪</div>
-                        <div style="font-size:12px;font-weight:700;color:#f26b2b;margin-top:4px;">Issue Center</div>
-                        <div style="font-size:10px;color:var(--text-muted);">केंद्र प्रभारी + Operator</div>
-                    </div>
-                    <div style="padding:0 8px;color:var(--text-muted);font-size:18px;">→</div>
-                    <div style="text-align:center;padding:12px 20px;background:rgba(16,185,129,0.08);border:1px solid rgba(16,185,129,0.2);border-radius:var(--radius-md);">
-                        <div style="font-size:20px;">🚛</div>
-                        <div style="font-size:12px;font-weight:700;color:#10b981;margin-top:4px;">Transporter</div>
-                        <div style="font-size:10px;color:var(--text-muted);">Sector + Route</div>
+                <div class="header-breadcrumb">
+                    <img src="./mpscsc_logo.png" alt="" class="header-logo-mini">
+                    <div class="header-org-block">
+                        <span class="header-org">Issue Center Directory — MPSCSC Betul</span>
+                        <span class="header-loc">📍 Operational Coordination Module</span>
                     </div>
                 </div>
-            </div>
-        </section>
+                <!-- Global search -->
+                <div class="header-search" id="globalSearchWrap">
+                    <svg viewBox="0 0 24 24">
+                        <circle cx="11" cy="11" r="8" />
+                        <path d="m21 21-4.35-4.35" />
+                    </svg>
+                    <input class="search-input" id="globalSearchInput"
+                        placeholder="Search branches, centers, godowns, transporters…"
+                        oninput="globalSearch(this.value)" autocomplete="off">
+                </div>
+                <div class="header-right">
+                    <div class="header-live">
+                        <div class="pulse-dot"></div>
+                        <span id="dir-live-clock">--:--:--</span>
+                    </div>
+                    <button class="theme-toggle-btn" onclick="toggleTheme()">
+                        <span id="dirThemeIcon">☀️</span>
+                        <span id="dirThemeLabel">Day</span>
+                    </button>
+                    <div class="user-avatar" title="District Admin">U</div>
+                </div>
+            </header>
 
-        <!-- ══ BRANCHES ══ -->
-        <section id="view-branches" class="dir-view" style="display:none;">
-            <div class="dir-page-header">
-                <div>
-                    <div class="dir-page-title">🏢 MPWLC Branches</div>
-                    <div class="dir-page-subtitle">Master database of all MPWLC branches and branch managers (शाखा प्रबंधक)</div>
-                </div>
-                <div class="dir-page-actions">
-                    <button class="btn btn-primary btn-sm" onclick="openAddModal('branch')">+ Add Branch</button>
-                    <button class="btn btn-secondary btn-sm" onclick="exportData('branches','csv')">⬇️ Export</button>
-                </div>
-            </div>
-            <div class="dir-filter-bar">
-                <div class="dir-search-wrap">
-                    <svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.35-4.35"/></svg>
-                    <input class="dir-search-input" placeholder="Search branches…" oninput="filterView('branches','search',this.value)">
-                </div>
-                <select class="dir-filter-select" onchange="filterView('branches','district',this.value)">
-                    <option value="">All Districts</option>
-                    <option>Betul</option><option>Bhopal</option><option>Hoshangabad</option><option>Chhindwara</option>
-                </select>
-                <select class="dir-filter-select" onchange="filterView('branches','status',this.value)">
-                    <option value="">All Status</option>
-                    <option value="active">Active</option>
-                    <option value="inactive">Inactive</option>
-                </select>
-                <div class="view-toggle-wrap">
-                    <button class="view-toggle-btn active" id="branchViewCard" onclick="setViewMode('branches','card',this)" title="Card view">⊞</button>
-                    <button class="view-toggle-btn" id="branchViewTable" onclick="setViewMode('branches','table',this)" title="Table view">☰</button>
-                </div>
-            </div>
-            <div id="branches-content"></div>
-        </section>
+            <main class="app-main">
+                <div class="container">
 
-        <!-- ══ ISSUE CENTERS ══ -->
-        <section id="view-issueCenters" class="dir-view" style="display:none;">
-            <div class="dir-page-header">
-                <div>
-                    <div class="dir-page-title">🏪 Issue Centers</div>
-                    <div class="dir-page-subtitle">MPSCSC Issue Center master database — केंद्र प्रभारी and operator contacts</div>
-                </div>
-                <div class="dir-page-actions">
-                    <button class="btn btn-primary btn-sm" onclick="openAddModal('issueCenter')">+ Add Issue Center</button>
-                    <button class="btn btn-secondary btn-sm" onclick="exportData('issueCenters','csv')">⬇️ Export</button>
-                </div>
-            </div>
-            <div class="dir-filter-bar">
-                <div class="dir-search-wrap">
-                    <svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.35-4.35"/></svg>
-                    <input class="dir-search-input" placeholder="Search issue centers, managers, sectors…" oninput="filterView('issueCenters','search',this.value)">
-                </div>
-                <select class="dir-filter-select" id="filter-ic-branch" onchange="filterView('issueCenters','branchId',this.value)">
-                    <option value="">All Branches</option>
-                </select>
-                <select class="dir-filter-select" onchange="filterView('issueCenters','status',this.value)">
-                    <option value="">All Status</option>
-                    <option value="active">Active</option>
-                    <option value="inactive">Inactive</option>
-                </select>
-                <div class="view-toggle-wrap">
-                    <button class="view-toggle-btn active" onclick="setViewMode('issueCenters','card',this)">⊞</button>
-                    <button class="view-toggle-btn" onclick="setViewMode('issueCenters','table',this)">☰</button>
-                </div>
-            </div>
-            <div id="issueCenters-content"></div>
-        </section>
+                    <!-- ══ GLOBAL SEARCH RESULTS ══ -->
+                    <section id="view-search" class="dir-view" style="display:none;">
+                        <div class="dir-page-header">
+                            <div>
+                                <div class="dir-page-title">🔍 Search Results</div>
+                                <div class="dir-page-subtitle" id="searchResultsDesc">Searching…</div>
+                            </div>
+                            <button class="btn btn-secondary btn-sm" onclick="clearSearch()">✕ Clear Search</button>
+                        </div>
+                        <div id="searchResultsContainer"></div>
+                    </section>
 
-        <!-- ══ GODOWNS ══ -->
-        <section id="view-godowns" class="dir-view" style="display:none;">
-            <div class="dir-page-header">
-                <div>
-                    <div class="dir-page-title">🏭 MPWLC Godowns</div>
-                    <div class="dir-page-subtitle">Godown / Warehouse master database with branch and issue center mapping</div>
-                </div>
-                <div class="dir-page-actions">
-                    <button class="btn btn-primary btn-sm" onclick="openAddModal('godown')">+ Add Godown</button>
-                    <button class="btn btn-secondary btn-sm" onclick="exportData('godowns','csv')">⬇️ Export</button>
-                </div>
-            </div>
-            <div class="dir-filter-bar">
-                <div class="dir-search-wrap">
-                    <svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.35-4.35"/></svg>
-                    <input class="dir-search-input" placeholder="Search godowns, locations…" oninput="filterView('godowns','search',this.value)">
-                </div>
-                <select class="dir-filter-select" id="filter-gd-branch" onchange="filterView('godowns','branchId',this.value)">
-                    <option value="">All Branches</option>
-                </select>
-                <select class="dir-filter-select" onchange="filterView('godowns','status',this.value)">
-                    <option value="">All Status</option>
-                    <option value="active">Active</option>
-                    <option value="inactive">Inactive</option>
-                </select>
-                <div class="view-toggle-wrap">
-                    <button class="view-toggle-btn active" onclick="setViewMode('godowns','card',this)">⊞</button>
-                    <button class="view-toggle-btn" onclick="setViewMode('godowns','table',this)">☰</button>
-                </div>
-            </div>
-            <div id="godowns-content"></div>
-        </section>
+                    <!-- ══ DASHBOARD ══ -->
+                    <section id="view-dashboard" class="dir-view">
+                        <div class="dir-page-header">
+                            <div>
+                                <div class="dir-page-title">📊 Directory Dashboard</div>
+                                <div class="dir-page-subtitle">Centralized operational mapping — Issue Centers,
+                                    Branches, Godowns & Transporters</div>
+                            </div>
+                            <div class="dir-page-actions">
+                                <button class="btn btn-secondary btn-sm" onclick="syncTransporters()">🔄 Sync
+                                    Transporters</button>
+                                <button class="btn btn-primary btn-sm" onclick="openAddModal('issueCenter')">+ Add Issue
+                                    Center</button>
+                            </div>
+                        </div>
 
-        <!-- ══ TRANSPORTERS ══ -->
-        <section id="view-transporters" class="dir-view" style="display:none;">
-            <div class="dir-page-header">
-                <div>
-                    <div class="dir-page-title">🚛 Transporters</div>
-                    <div class="dir-page-subtitle">Auto-synced from PDS report data · Sector-wise transporter directory</div>
-                </div>
-                <div class="dir-page-actions">
-                    <button class="btn btn-secondary btn-sm" onclick="syncTransporters()">🔄 Sync from Reports</button>
-                    <button class="btn btn-secondary btn-sm" onclick="exportData('transporters','csv')">⬇️ Export</button>
-                </div>
-            </div>
-            <div class="dir-filter-bar">
-                <div class="dir-search-wrap">
-                    <svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.35-4.35"/></svg>
-                    <input class="dir-search-input" placeholder="Search transporters, sectors…" oninput="filterView('transporters','search',this.value)">
-                </div>
-                <select class="dir-filter-select" id="filter-tr-sector" onchange="filterView('transporters','sector',this.value)">
-                    <option value="">All Sectors</option>
-                </select>
-                <select class="dir-filter-select" onchange="filterView('transporters','scheme',this.value)">
-                    <option value="">All Schemes</option>
-                    <option value="nfsa">NFSA</option>
-                    <option value="mdm">MDM</option>
-                    <option value="icds">ICDS</option>
-                    <option value="welfare">Welfare</option>
-                </select>
-                <div class="view-toggle-wrap">
-                    <button class="view-toggle-btn active" onclick="setViewMode('transporters','card',this)">⊞</button>
-                    <button class="view-toggle-btn" onclick="setViewMode('transporters','table',this)">☰</button>
-                </div>
-            </div>
-            <div id="transporters-content"></div>
-        </section>
+                        <!-- Stats -->
+                        <div class="dir-stats-grid">
+                            <div class="dir-stat" style="--entity-color:#6366f1"
+                                onclick="showView('branches',document.getElementById('dir-nav-branches'))">
+                                <div class="dir-stat-icon">🏢</div>
+                                <div>
+                                    <div class="dir-stat-label">MPWLC Branches</div>
+                                    <div class="dir-stat-value" id="ds-branches">0</div>
+                                    <div class="dir-stat-sub">Click to view</div>
+                                </div>
+                            </div>
+                            <div class="dir-stat" style="--entity-color:#f26b2b"
+                                onclick="showView('issueCenters',document.getElementById('dir-nav-issueCenters'))">
+                                <div class="dir-stat-icon">🏪</div>
+                                <div>
+                                    <div class="dir-stat-label">Issue Centers</div>
+                                    <div class="dir-stat-value" id="ds-ics">0</div>
+                                    <div class="dir-stat-sub">Click to view</div>
+                                </div>
+                            </div>
+                            <div class="dir-stat" style="--entity-color:#06b6d4"
+                                onclick="showView('godowns',document.getElementById('dir-nav-godowns'))">
+                                <div class="dir-stat-icon">🏭</div>
+                                <div>
+                                    <div class="dir-stat-label">Godowns</div>
+                                    <div class="dir-stat-value" id="ds-godowns">0</div>
+                                    <div class="dir-stat-sub">Click to view</div>
+                                </div>
+                            </div>
+                            <div class="dir-stat" style="--entity-color:#10b981"
+                                onclick="showView('transporters',document.getElementById('dir-nav-transporters'))">
+                                <div class="dir-stat-icon">🚛</div>
+                                <div>
+                                    <div class="dir-stat-label">Transporters</div>
+                                    <div class="dir-stat-value" id="ds-transporters">0</div>
+                                    <div class="dir-stat-sub">Click to view</div>
+                                </div>
+                            </div>
+                        </div>
 
-        <!-- ══ HIERARCHY MAP ══ -->
-        <section id="view-hierarchy" class="dir-view" style="display:none;">
-            <div class="dir-page-header">
-                <div>
-                    <div class="dir-page-title">🌳 Hierarchy Map</div>
-                    <div class="dir-page-subtitle">Complete organizational tree: Branch → Godown → Issue Center → Transporter</div>
-                </div>
-                <div class="dir-page-actions">
-                    <button class="btn btn-secondary btn-sm" onclick="window.print()">🖨️ Print</button>
-                </div>
-            </div>
-            <div class="hierarchy-container" id="hierarchy-content"></div>
-        </section>
+                        <!-- Quick Actions -->
+                        <div
+                            style="display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:12px;margin-bottom:24px;">
+                            <button class="btn btn-secondary"
+                                style="justify-content:flex-start;gap:10px;padding:14px 18px;"
+                                onclick="openAddModal('branch')">
+                                <span style="font-size:20px;">🏢</span>
+                                <div style="text-align:left;">
+                                    <div style="font-size:13px;font-weight:700;">Add MPWLC Branch</div>
+                                    <div style="font-size:11px;color:var(--text-muted);">Register new branch</div>
+                                </div>
+                            </button>
+                            <button class="btn btn-secondary"
+                                style="justify-content:flex-start;gap:10px;padding:14px 18px;"
+                                onclick="openAddModal('godown')">
+                                <span style="font-size:20px;">🏭</span>
+                                <div style="text-align:left;">
+                                    <div style="font-size:13px;font-weight:700;">Add Godown</div>
+                                    <div style="font-size:11px;color:var(--text-muted);">Register warehouse</div>
+                                </div>
+                            </button>
+                            <button class="btn btn-secondary"
+                                style="justify-content:flex-start;gap:10px;padding:14px 18px;"
+                                onclick="openAddModal('issueCenter')">
+                                <span style="font-size:20px;">🏪</span>
+                                <div style="text-align:left;">
+                                    <div style="font-size:13px;font-weight:700;">Add Issue Center</div>
+                                    <div style="font-size:11px;color:var(--text-muted);">Register MPSCSC center</div>
+                                </div>
+                            </button>
+                            <button class="btn btn-secondary"
+                                style="justify-content:flex-start;gap:10px;padding:14px 18px;"
+                                onclick="showView('hierarchy',document.getElementById('dir-nav-hierarchy'))">
+                                <span style="font-size:20px;">🌳</span>
+                                <div style="text-align:left;">
+                                    <div style="font-size:13px;font-weight:700;">Hierarchy Map</div>
+                                    <div style="font-size:11px;color:var(--text-muted);">View full org tree</div>
+                                </div>
+                            </button>
+                        </div>
 
-        <!-- ══ REPORTS & EXPORT ══ -->
-        <section id="view-reports" class="dir-view" style="display:none;">
-            <div class="dir-page-header">
-                <div>
-                    <div class="dir-page-title">📊 Reports & Export</div>
-                    <div class="dir-page-subtitle">Generate directory reports in Excel, PDF, or printable format</div>
-                </div>
-            </div>
-            <!-- Report type selector -->
-            <div class="reports-type-grid">
-                <div class="report-type-card selected" id="rtype-branches" onclick="selectReport('branches')">
-                    <div class="report-type-icon">🏢</div>
-                    <div class="report-type-name">Branch Directory</div>
-                    <div class="report-type-desc">All MPWLC branches with managers</div>
-                </div>
-                <div class="report-type-card" id="rtype-issueCenters" onclick="selectReport('issueCenters')">
-                    <div class="report-type-icon">🏪</div>
-                    <div class="report-type-name">Issue Center Directory</div>
-                    <div class="report-type-desc">Centers with केंद्र प्रभारी contacts</div>
-                </div>
-                <div class="report-type-card" id="rtype-godowns" onclick="selectReport('godowns')">
-                    <div class="report-type-icon">🏭</div>
-                    <div class="report-type-name">Godown Mapping</div>
-                    <div class="report-type-desc">Godowns with branch mapping</div>
-                </div>
-                <div class="report-type-card" id="rtype-transporters" onclick="selectReport('transporters')">
-                    <div class="report-type-icon">🚛</div>
-                    <div class="report-type-name">Transporter Directory</div>
-                    <div class="report-type-desc">Sector-wise transporter contacts</div>
-                </div>
-                <div class="report-type-card" id="rtype-contacts" onclick="selectReport('contacts')">
-                    <div class="report-type-icon">📞</div>
-                    <div class="report-type-name">Contact Sheet</div>
-                    <div class="report-type-desc">All contacts in one sheet</div>
-                </div>
-                <div class="report-type-card" id="rtype-full" onclick="selectReport('full')">
-                    <div class="report-type-icon">📋</div>
-                    <div class="report-type-name">Full Directory</div>
-                    <div class="report-type-desc">Complete operational directory</div>
-                </div>
-            </div>
-            <!-- Export buttons -->
-            <div style="display:flex;gap:10px;margin-bottom:20px;flex-wrap:wrap;">
-                <button class="btn btn-primary" onclick="exportReport('csv')">📊 Export Excel/CSV</button>
-                <button class="btn btn-secondary" onclick="window.print()">🖨️ Print / Save PDF</button>
-            </div>
-            <!-- Preview -->
-            <div class="report-preview-card">
-                <div class="report-preview-title" id="reportPreviewTitle">Branch Directory Preview</div>
-                <div id="reportPreviewContent"></div>
-            </div>
-        </section>
+                        <!-- Org hierarchy summary -->
+                        <div class="card" style="margin-bottom:0;padding:20px 24px;">
+                            <div class="card-title" style="font-size:15px;margin-bottom:16px;">📋 Organizational
+                                Hierarchy</div>
+                            <div style="display:flex;align-items:center;gap:0;flex-wrap:wrap;row-gap:12px;">
+                                <div
+                                    style="text-align:center;padding:12px 20px;background:rgba(99,102,241,0.08);border:1px solid rgba(99,102,241,0.2);border-radius:var(--radius-md);">
+                                    <div style="font-size:20px;">🏢</div>
+                                    <div style="font-size:12px;font-weight:700;color:#6366f1;margin-top:4px;">MPWLC
+                                        Branch</div>
+                                    <div style="font-size:10px;color:var(--text-muted);">शाखा प्रबंधक</div>
+                                </div>
+                                <div style="padding:0 8px;color:var(--text-muted);font-size:18px;">→</div>
+                                <div
+                                    style="text-align:center;padding:12px 20px;background:rgba(6,182,212,0.08);border:1px solid rgba(6,182,212,0.2);border-radius:var(--radius-md);">
+                                    <div style="font-size:20px;">🏭</div>
+                                    <div style="font-size:12px;font-weight:700;color:#06b6d4;margin-top:4px;">MPWLC
+                                        Godown</div>
+                                    <div style="font-size:10px;color:var(--text-muted);">Warehouse / Depot</div>
+                                </div>
+                                <div style="padding:0 8px;color:var(--text-muted);font-size:18px;">→</div>
+                                <div
+                                    style="text-align:center;padding:12px 20px;background:rgba(242,107,43,0.08);border:1px solid rgba(242,107,43,0.2);border-radius:var(--radius-md);">
+                                    <div style="font-size:20px;">🏪</div>
+                                    <div style="font-size:12px;font-weight:700;color:#f26b2b;margin-top:4px;">Issue
+                                        Center</div>
+                                    <div style="font-size:10px;color:var(--text-muted);">केंद्र प्रभारी + Operator</div>
+                                </div>
+                                <div style="padding:0 8px;color:var(--text-muted);font-size:18px;">→</div>
+                                <div
+                                    style="text-align:center;padding:12px 20px;background:rgba(16,185,129,0.08);border:1px solid rgba(16,185,129,0.2);border-radius:var(--radius-md);">
+                                    <div style="font-size:20px;">🚛</div>
+                                    <div style="font-size:12px;font-weight:700;color:#10b981;margin-top:4px;">
+                                        Transporter</div>
+                                    <div style="font-size:10px;color:var(--text-muted);">Sector + Route</div>
+                                </div>
+                            </div>
+                        </div>
+                    </section>
 
-        </div><!-- /container -->
-    </main>
-</div><!-- /app-shell -->
-</div><!-- /app-wrapper -->
+                    <!-- ══ BRANCHES ══ -->
+                    <section id="view-branches" class="dir-view" style="display:none;">
+                        <div class="dir-page-header">
+                            <div>
+                                <div class="dir-page-title">🏢 MPWLC Branches</div>
+                                <div class="dir-page-subtitle">Master database of all MPWLC branches and branch managers
+                                    (शाखा प्रबंधक)</div>
+                            </div>
+                            <div class="dir-page-actions">
+                                <button class="btn btn-primary btn-sm" onclick="openAddModal('branch')">+ Add
+                                    Branch</button>
+                                <button class="btn btn-secondary btn-sm" onclick="exportData('branches','csv')">⬇️
+                                    Export</button>
+                            </div>
+                        </div>
+                        <div class="dir-filter-bar">
+                            <div class="dir-search-wrap">
+                                <svg viewBox="0 0 24 24">
+                                    <circle cx="11" cy="11" r="8" />
+                                    <path d="m21 21-4.35-4.35" />
+                                </svg>
+                                <input class="dir-search-input" placeholder="Search branches…"
+                                    oninput="filterView('branches','search',this.value)">
+                            </div>
+                            <select class="dir-filter-select" onchange="filterView('branches','district',this.value)">
+                                <option value="">All Districts</option>
+                                <option>Betul</option>
+                                <option>Bhopal</option>
+                                <option>Hoshangabad</option>
+                                <option>Chhindwara</option>
+                            </select>
+                            <select class="dir-filter-select" onchange="filterView('branches','status',this.value)">
+                                <option value="">All Status</option>
+                                <option value="active">Active</option>
+                                <option value="inactive">Inactive</option>
+                            </select>
+                            <div class="view-toggle-wrap">
+                                <button class="view-toggle-btn active" id="branchViewCard"
+                                    onclick="setViewMode('branches','card',this)" title="Card view">⊞</button>
+                                <button class="view-toggle-btn" id="branchViewTable"
+                                    onclick="setViewMode('branches','table',this)" title="Table view">☰</button>
+                            </div>
+                        </div>
+                        <div id="branches-content"></div>
+                    </section>
 
-<!-- ══════════════════════════════════
+                    <!-- ══ ISSUE CENTERS ══ -->
+                    <section id="view-issueCenters" class="dir-view" style="display:none;">
+                        <div class="dir-page-header">
+                            <div>
+                                <div class="dir-page-title">🏪 Issue Centers</div>
+                                <div class="dir-page-subtitle">MPSCSC Issue Center master database — केंद्र प्रभारी and
+                                    operator contacts</div>
+                            </div>
+                            <div class="dir-page-actions">
+                                <button class="btn btn-primary btn-sm" onclick="openAddModal('issueCenter')">+ Add Issue
+                                    Center</button>
+                                <button class="btn btn-secondary btn-sm" onclick="exportData('issueCenters','csv')">⬇️
+                                    Export</button>
+                            </div>
+                        </div>
+                        <div class="dir-filter-bar">
+                            <div class="dir-search-wrap">
+                                <svg viewBox="0 0 24 24">
+                                    <circle cx="11" cy="11" r="8" />
+                                    <path d="m21 21-4.35-4.35" />
+                                </svg>
+                                <input class="dir-search-input" placeholder="Search issue centers, managers, sectors…"
+                                    oninput="filterView('issueCenters','search',this.value)">
+                            </div>
+                            <select class="dir-filter-select" id="filter-ic-branch"
+                                onchange="filterView('issueCenters','branchId',this.value)">
+                                <option value="">All Branches</option>
+                            </select>
+                            <select class="dir-filter-select" onchange="filterView('issueCenters','status',this.value)">
+                                <option value="">All Status</option>
+                                <option value="active">Active</option>
+                                <option value="inactive">Inactive</option>
+                            </select>
+                            <div class="view-toggle-wrap">
+                                <button class="view-toggle-btn active"
+                                    onclick="setViewMode('issueCenters','card',this)">⊞</button>
+                                <button class="view-toggle-btn"
+                                    onclick="setViewMode('issueCenters','table',this)">☰</button>
+                            </div>
+                        </div>
+                        <div id="issueCenters-content"></div>
+                    </section>
+
+                    <!-- ══ GODOWNS ══ -->
+                    <section id="view-godowns" class="dir-view" style="display:none;">
+                        <div class="dir-page-header">
+                            <div>
+                                <div class="dir-page-title">🏭 MPWLC Godowns</div>
+                                <div class="dir-page-subtitle">Godown / Warehouse master database with branch and issue
+                                    center mapping</div>
+                            </div>
+                            <div class="dir-page-actions">
+                                <button class="btn btn-primary btn-sm" onclick="openAddModal('godown')">+ Add
+                                    Godown</button>
+                                <button class="btn btn-secondary btn-sm" onclick="exportData('godowns','csv')">⬇️
+                                    Export</button>
+                            </div>
+                        </div>
+                        <div class="dir-filter-bar">
+                            <div class="dir-search-wrap">
+                                <svg viewBox="0 0 24 24">
+                                    <circle cx="11" cy="11" r="8" />
+                                    <path d="m21 21-4.35-4.35" />
+                                </svg>
+                                <input class="dir-search-input" placeholder="Search godowns, locations…"
+                                    oninput="filterView('godowns','search',this.value)">
+                            </div>
+                            <select class="dir-filter-select" id="filter-gd-branch"
+                                onchange="filterView('godowns','branchId',this.value)">
+                                <option value="">All Branches</option>
+                            </select>
+                            <select class="dir-filter-select" onchange="filterView('godowns','status',this.value)">
+                                <option value="">All Status</option>
+                                <option value="active">Active</option>
+                                <option value="inactive">Inactive</option>
+                            </select>
+                            <div class="view-toggle-wrap">
+                                <button class="view-toggle-btn active"
+                                    onclick="setViewMode('godowns','card',this)">⊞</button>
+                                <button class="view-toggle-btn" onclick="setViewMode('godowns','table',this)">☰</button>
+                            </div>
+                        </div>
+                        <div id="godowns-content"></div>
+                    </section>
+
+                    <!-- ══ TRANSPORTERS ══ -->
+                    <section id="view-transporters" class="dir-view" style="display:none;">
+                        <div class="dir-page-header">
+                            <div>
+                                <div class="dir-page-title">🚛 Transporters</div>
+                                <div class="dir-page-subtitle">Auto-synced from PDS report data · Sector-wise
+                                    transporter directory</div>
+                            </div>
+                            <div class="dir-page-actions">
+                                <button class="btn btn-secondary btn-sm" onclick="syncTransporters()">🔄 Sync from
+                                    Reports</button>
+                                <button class="btn btn-secondary btn-sm" onclick="exportData('transporters','csv')">⬇️
+                                    Export</button>
+                            </div>
+                        </div>
+                        <div class="dir-filter-bar">
+                            <div class="dir-search-wrap">
+                                <svg viewBox="0 0 24 24">
+                                    <circle cx="11" cy="11" r="8" />
+                                    <path d="m21 21-4.35-4.35" />
+                                </svg>
+                                <input class="dir-search-input" placeholder="Search transporters, sectors…"
+                                    oninput="filterView('transporters','search',this.value)">
+                            </div>
+                            <select class="dir-filter-select" id="filter-tr-sector"
+                                onchange="filterView('transporters','sector',this.value)">
+                                <option value="">All Sectors</option>
+                            </select>
+                            <select class="dir-filter-select" onchange="filterView('transporters','scheme',this.value)">
+                                <option value="">All Schemes</option>
+                                <option value="nfsa">NFSA</option>
+                                <option value="mdm">MDM</option>
+                                <option value="icds">ICDS</option>
+                                <option value="welfare">Welfare</option>
+                            </select>
+                            <div class="view-toggle-wrap">
+                                <button class="view-toggle-btn active"
+                                    onclick="setViewMode('transporters','card',this)">⊞</button>
+                                <button class="view-toggle-btn"
+                                    onclick="setViewMode('transporters','table',this)">☰</button>
+                            </div>
+                        </div>
+                        <div id="transporters-content"></div>
+                    </section>
+
+                    <!-- ══ HIERARCHY MAP ══ -->
+                    <section id="view-hierarchy" class="dir-view" style="display:none;">
+                        <div class="dir-page-header">
+                            <div>
+                                <div class="dir-page-title">🌳 Hierarchy Map</div>
+                                <div class="dir-page-subtitle">Complete organizational tree: Branch → Godown → Issue
+                                    Center → Transporter</div>
+                            </div>
+                            <div class="dir-page-actions">
+                                <button class="btn btn-secondary btn-sm" onclick="window.print()">🖨️ Print</button>
+                            </div>
+                        </div>
+                        <div class="hierarchy-container" id="hierarchy-content"></div>
+                    </section>
+
+                    <!-- ══ REPORTS & EXPORT ══ -->
+                    <section id="view-reports" class="dir-view" style="display:none;">
+                        <div class="dir-page-header">
+                            <div>
+                                <div class="dir-page-title">📊 Reports & Export</div>
+                                <div class="dir-page-subtitle">Generate directory reports in Excel, PDF, or printable
+                                    format</div>
+                            </div>
+                        </div>
+                        <!-- Report type selector -->
+                        <div class="reports-type-grid">
+                            <div class="report-type-card selected" id="rtype-branches"
+                                onclick="selectReport('branches')">
+                                <div class="report-type-icon">🏢</div>
+                                <div class="report-type-name">Branch Directory</div>
+                                <div class="report-type-desc">All MPWLC branches with managers</div>
+                            </div>
+                            <div class="report-type-card" id="rtype-issueCenters"
+                                onclick="selectReport('issueCenters')">
+                                <div class="report-type-icon">🏪</div>
+                                <div class="report-type-name">Issue Center Directory</div>
+                                <div class="report-type-desc">Centers with केंद्र प्रभारी contacts</div>
+                            </div>
+                            <div class="report-type-card" id="rtype-godowns" onclick="selectReport('godowns')">
+                                <div class="report-type-icon">🏭</div>
+                                <div class="report-type-name">Godown Mapping</div>
+                                <div class="report-type-desc">Godowns with branch mapping</div>
+                            </div>
+                            <div class="report-type-card" id="rtype-transporters"
+                                onclick="selectReport('transporters')">
+                                <div class="report-type-icon">🚛</div>
+                                <div class="report-type-name">Transporter Directory</div>
+                                <div class="report-type-desc">Sector-wise transporter contacts</div>
+                            </div>
+                            <div class="report-type-card" id="rtype-contacts" onclick="selectReport('contacts')">
+                                <div class="report-type-icon">📞</div>
+                                <div class="report-type-name">Contact Sheet</div>
+                                <div class="report-type-desc">All contacts in one sheet</div>
+                            </div>
+                            <div class="report-type-card" id="rtype-full" onclick="selectReport('full')">
+                                <div class="report-type-icon">📋</div>
+                                <div class="report-type-name">Full Directory</div>
+                                <div class="report-type-desc">Complete operational directory</div>
+                            </div>
+                        </div>
+                        <!-- Export buttons -->
+                        <div style="display:flex;gap:10px;margin-bottom:20px;flex-wrap:wrap;">
+                            <button class="btn btn-primary" onclick="exportReport('csv')">📊 Export Excel/CSV</button>
+                            <button class="btn btn-secondary" onclick="window.print()">🖨️ Print / Save PDF</button>
+                        </div>
+                        <!-- Preview -->
+                        <div class="report-preview-card">
+                            <div class="report-preview-title" id="reportPreviewTitle">Branch Directory Preview</div>
+                            <div id="reportPreviewContent"></div>
+                        </div>
+                    </section>
+
+                </div><!-- /container -->
+            </main>
+        </div><!-- /app-shell -->
+    </div><!-- /app-wrapper -->
+
+    <!-- ══════════════════════════════════
      MODALS
 ══════════════════════════════════ -->
 
-<!-- Add/Edit Modal -->
-<div id="dirModal" class="dir-modal-overlay" style="display:none;">
-    <div class="dir-modal">
-        <div class="dir-modal-header">
-            <div class="dir-modal-title" id="dirModalTitle">Add Record</div>
-            <button class="modal-close" onclick="closeModal()">&times;</button>
-        </div>
-        <div class="dir-modal-body" id="dirModalBody"></div>
-        <div class="dir-modal-footer">
-            <button class="btn btn-secondary" onclick="closeModal()">Cancel</button>
-            <button class="btn btn-primary" id="dirModalSaveBtn" onclick="saveModal()">Save</button>
-        </div>
-    </div>
-</div>
-
-<!-- Delete Confirm -->
-<div id="dirDeleteModal" class="dir-modal-overlay" style="display:none;">
-    <div class="dir-confirm-dialog">
-        <div class="dir-confirm-icon">🗑️</div>
-        <div class="dir-confirm-title">Confirm Delete</div>
-        <div class="dir-confirm-desc" id="deleteConfirmDesc">Are you sure you want to delete this record? This cannot be undone.</div>
-        <div class="dir-confirm-actions">
-            <button class="btn btn-secondary" onclick="document.getElementById('dirDeleteModal').style.display='none'">Cancel</button>
-            <button class="btn" style="background:#ef4444;color:white;border:none;" id="deleteConfirmBtn">Delete</button>
+    <!-- Add/Edit Modal -->
+    <div id="dirModal" class="dir-modal-overlay" style="display:none;">
+        <div class="dir-modal">
+            <div class="dir-modal-header">
+                <div class="dir-modal-title" id="dirModalTitle">Add Record</div>
+                <button class="modal-close" onclick="closeModal()">&times;</button>
+            </div>
+            <div class="dir-modal-body" id="dirModalBody"></div>
+            <div class="dir-modal-footer">
+                <button class="btn btn-secondary" onclick="closeModal()">Cancel</button>
+                <button class="btn btn-primary" id="dirModalSaveBtn" onclick="saveModal()">Save</button>
+            </div>
         </div>
     </div>
-</div>
 
-<!-- View Detail Modal -->
-<div id="dirViewModal" class="dir-modal-overlay" style="display:none;">
-    <div class="dir-modal" style="max-width:700px;">
-        <div class="dir-modal-header">
-            <div class="dir-modal-title" id="viewModalTitle">Details</div>
-            <button class="modal-close" onclick="document.getElementById('dirViewModal').style.display='none'">&times;</button>
+    <!-- Delete Confirm -->
+    <div id="dirDeleteModal" class="dir-modal-overlay" style="display:none;">
+        <div class="dir-confirm-dialog">
+            <div class="dir-confirm-icon">🗑️</div>
+            <div class="dir-confirm-title">Confirm Delete</div>
+            <div class="dir-confirm-desc" id="deleteConfirmDesc">Are you sure you want to delete this record? This
+                cannot be undone.</div>
+            <div class="dir-confirm-actions">
+                <button class="btn btn-secondary"
+                    onclick="document.getElementById('dirDeleteModal').style.display='none'">Cancel</button>
+                <button class="btn" style="background:#ef4444;color:white;border:none;"
+                    id="deleteConfirmBtn">Delete</button>
+            </div>
         </div>
-        <div class="dir-modal-body" id="viewModalBody"></div>
     </div>
-</div>
 
-<!-- Nav tooltip for collapsed sidebar -->
-<div id="dir-nav-tooltip"></div>
+    <!-- View Detail Modal -->
+    <div id="dirViewModal" class="dir-modal-overlay" style="display:none;">
+        <div class="dir-modal" style="max-width:700px;">
+            <div class="dir-modal-header">
+                <div class="dir-modal-title" id="viewModalTitle">Details</div>
+                <button class="modal-close"
+                    onclick="document.getElementById('dirViewModal').style.display='none'">&times;</button>
+            </div>
+            <div class="dir-modal-body" id="viewModalBody"></div>
+        </div>
+    </div>
 
-<!-- ══════════════════════════════════
+    <!-- Nav tooltip for collapsed sidebar -->
+    <div id="dir-nav-tooltip"></div>
+
+    <!-- ══════════════════════════════════
      JAVASCRIPT
 ══════════════════════════════════ -->
-<script src="./ic_directory_logic.js"></script>
+    <script src="./ic_directory_logic.js"></script>
 </body>
+
 </html>

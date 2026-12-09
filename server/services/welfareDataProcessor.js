@@ -179,6 +179,33 @@ class WelfareDataProcessor {
 
         const totalDispatchPct = totalAllotted > 0 ? (totalDispatched / totalAllotted) * 100 : 0;
 
+        // Backfill missing configured sectors (e.g. 0-allotment or no active institutes in period) for real Betul scrapes
+        const hasMappedRealShop = shops.some(s => s && s.shopCode && Boolean(this.shopMapping[s.shopCode]));
+        if (hasMappedRealShop && Array.isArray(sectorsConfig)) {
+            sectorsConfig.forEach(cfg => {
+                const secId = String(cfg.serialNo || '');
+                if (!secId || sectorsMap[secId]) return;
+                sectorsMap[secId] = {
+                    sectorName: cfg.sectorName || `Sector ${secId}`,
+                    serialNo: secId,
+                    transporter: cfg.transporter || '',
+                    mobileNumber: cfg.mobile || '',
+                    block: cfg.block || cfg.districtOffice || '',
+                    allotted: 0,
+                    dispatched: 0,
+                    received: 0,
+                    wheatAllotted: 0,
+                    wheatDispatched: 0,
+                    wheatReceived: 0,
+                    riceAllotted: 0,
+                    riceDispatched: 0,
+                    riceReceived: 0,
+                    totalShops: 0,
+                    shops: []
+                };
+            });
+        }
+
         let totalShopsLeft = 0;
         let totalWelfareShops = 0;
 

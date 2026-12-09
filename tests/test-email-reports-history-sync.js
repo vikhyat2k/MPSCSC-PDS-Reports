@@ -64,7 +64,9 @@ assert(appJsCode.includes('api/auth/available-periods?t='),
 
 assert(appJsCode.includes('api/reports?scheme=${scheme}&t=${Date.now()}'), 
     'populateMessengerReportDropdown must use cache-busting timestamp');
-assert(appJsCode.includes('api/reports/${reportId}/analytics?t=${Date.now()}'), 
+assert(
+    appJsCode.includes('api/reports/${reportId}/analytics?t=${Date.now()}') ||
+    appJsCode.includes('api/reports/${encodeURIComponent(reportId)}/analytics?t=${Date.now()}'), 
     'loadMessengerTransporters must use cache-busting timestamp');
 
 console.log('✅ public/app.js verification passed: refreshModuleHistory, cache-busters, and event hooks verified.');
