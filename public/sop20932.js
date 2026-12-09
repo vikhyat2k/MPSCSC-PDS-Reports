@@ -240,6 +240,82 @@
         return `${pad(d.getDate())}/${pad(d.getMonth() + 1)}/${d.getFullYear()} ${pad(d.getHours())}:${pad(d.getMinutes())}`;
     }
 
+    function ensureOrderQualityDetails(o) {
+        const existing = (o && o.qualityDetails && typeof o.qualityDetails === 'object') ? o.qualityDetails : {};
+        const pA = existing.partA || {};
+        const pB = existing.partB || {};
+        return {
+            partA: {
+                warehouseName: pA.warehouseName || '',
+                cropYear: pA.cropYear || '',
+                fifoFollowed: pA.fifoFollowed !== undefined ? !!pA.fifoFollowed : true,
+                fifoBypassReason: pA.fifoBypassReason || '',
+                dsoName: pA.dsoName || '',
+                dmName: pA.dmName || '',
+                mpwlcManagerName: pA.mpwlcManagerName || '',
+                rmRepName: pA.rmRepName || '',
+                allFourSigned: !!pA.allFourSigned,
+                intimationDate: pA.intimationDate || '',
+                stackReplacements: Array.isArray(pA.stackReplacements) ? pA.stackReplacements : [],
+                dispatchedFromApprovedStack: pA.dispatchedFromApprovedStack !== undefined ? !!pA.dispatchedFromApprovedStack : true,
+                accountabilityNote: pA.accountabilityNote || '',
+                hqProposalRef: pA.hqProposalRef || '',
+                millerActionStatus: pA.millerActionStatus || 'लागू नहीं',
+                agencyRecoveryStatus: pA.agencyRecoveryStatus || 'लागू नहीं',
+                agencyRecoveryAmount: Number(pA.agencyRecoveryAmount) || 0,
+                stackFormatAttachment: pA.stackFormatAttachment || null
+            },
+            partB: {
+                transportMode: pB.transportMode || 'LRT',
+                qualityOutcome: pB.qualityOutcome || 'FAQ मानक',
+                unloadedSeparately: !!pB.unloadedSeparately,
+                sample1ReportDate: pB.sample1ReportDate || '',
+                sample1EmailToSenderDate: pB.sample1EmailToSenderDate || '',
+                sample2DistrictDepositRef: pB.sample2DistrictDepositRef || '',
+                millerName: pB.millerName || '',
+                lotNo: pB.lotNo || '',
+                millerReplacedFaq: !!pB.millerReplacedFaq,
+                upgradedByReceiver: !!pB.upgradedByReceiver,
+                storageAgencyName: pB.storageAgencyName || '',
+                upgradationBillAmount: Number(pB.upgradationBillAmount) || 0,
+                recoverySentToSenderDate: pB.recoverySentToSenderDate || '',
+                retestCommitteeDate: pB.retestCommitteeDate || '',
+                retestPassed: !!pB.retestPassed,
+                jtcDccProposalRef: pB.jtcDccProposalRef || '',
+                jtcDccProposalDate: pB.jtcDccProposalDate || '',
+                hqDisposalStatus: pB.hqDisposalStatus || 'लागू नहीं',
+                lossAmount: Number(pB.lossAmount) || 0,
+                recoveryOrderRef: pB.recoveryOrderRef || '',
+                analysisAttachment: pB.analysisAttachment || null
+            }
+        };
+    }
+
+    function readFileAsBase64(file) {
+        return new Promise((resolve, reject) => {
+            const reader = new FileReader();
+            reader.onload = () => resolve(reader.result);
+            reader.onerror = () => reject(new Error('फ़ाइल पढ़ने में त्रुटि'));
+            reader.readAsDataURL(file);
+        });
+    }
+
+    async function uploadSopAttachment(orderId, docType, file) {
+        if (!file) return null;
+        if (file.size > 3.5 * 1024 * 1024) {
+            throw new Error('फ़ाइल आकार 3.5 MB से कम होना चाहिए');
+        }
+        const dataBase64 = await readFileAsBase64(file);
+        const res = await fetch('/api/supervision/sop20932/upload', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ orderId, docType, fileName: file.name, mimeType: file.type, dataBase64 })
+        });
+        const data = await res.json();
+        if (!res.ok || !data.success) throw new Error(data.error || 'अपलोड विफल');
+        return data.attachment;
+    }
+
     function toast(msg, type = 'success') {
         const box = document.getElementById('sop20932ToastContainer');
         if (!box) return;
@@ -849,7 +925,20 @@
                         </div>
                     </div>
                     <div class="sop20932-card-inner">
-                        <strong style="font-size:12.5px; color:#fbbf24;">बिंदु 06: न्यूनतम दूरी-व्यय व स्टेक चयन समिति गुणवत्ता</strong>
+                        <strong style="font-size:12.5px; color:#fbbf24;">बिंदु 06: गुणवत्ता नियंत्रण (परिपत्र 423 / 06.01.2023) व स्टेक समिति</strong>
+                        ${(() => {
+                            const qd = ensureOrderQualityDetails(o);
+                            const outColor = qd.partB.qualityOutcome === 'Beyond FSSAI' ? '#fb7185' : qd.partB.qualityOutcome === 'BRL' ? '#fbbf24' : '#34d399';
+                            const outBg = qd.partB.qualityOutcome === 'Beyond FSSAI' ? 'rgba(244,63,94,0.16)' : qd.partB.qualityOutcome === 'BRL' ? 'rgba(245,158,11,0.16)' : 'rgba(16,185,129,0.16)';
+                            return `
+                        <div style="display:flex; gap:6px; flex-wrap:wrap; margin-top:6px;">
+                            <span class="sop20932-pill" style="background:rgba(56,189,248,0.15); color:#38bdf8;">माध्यम: ${esc(qd.partB.transportMode)}</span>
+                            <span class="sop20932-pill" style="background:${outBg}; color:${outColor};">गुणवत्ता: ${esc(qd.partB.qualityOutcome)}</span>
+                            <span class="sop20932-pill" style="${qd.partA.allFourSigned ? 'background:rgba(16,185,129,0.16); color:#34d399;' : 'background:rgba(148,163,184,0.16); color:#cbd5e1;'}">4-सदस्य हस्ताक्षर: ${qd.partA.allFourSigned ? 'पूर्ण' : 'शेष'}</span>
+                            ${qd.partA.stackFormatAttachment ? `<a href="${esc(qd.partA.stackFormatAttachment.url)}" target="_blank" class="sop20932-pill" style="background:rgba(16,185,129,0.16); color:#34d399; text-decoration:none;">📎 स्टेक प्रपत्र</a>` : ''}
+                            ${qd.partB.analysisAttachment ? `<a href="${esc(qd.partB.analysisAttachment.url)}" target="_blank" class="sop20932-pill" style="background:rgba(245,158,11,0.16); color:#fbbf24; text-decoration:none;">📎 एनालिसिस रिपोर्ट</a>` : ''}
+                        </div>`;
+                        })()}
                         <div class="sop20932-grid-2" style="margin-top:8px;">
                             <div>
                                 <label style="font-size:11px; color:var(--text-muted); display:block;">स्टेक क्रमांक / FAQ</label>
@@ -861,14 +950,15 @@
                             </div>
                         </div>
                         <div style="margin-top:8px;">
-                            <label style="font-size:11px; color:var(--text-muted); display:block;">स्टेक चयन समिति सदस्य (नाम व पद)</label>
+                            <label style="font-size:11px; color:var(--text-muted); display:block;">स्टेक चयन समिति सदस्य (4 सदस्य सारांश)</label>
                             <input type="text" data-mo-text="committeeMembers" data-id="${esc(o.id)}" value="${esc(o.committeeMembers || '')}" class="sop20932-input" style="width:100%; margin-top:3px;">
                         </div>
                         <div style="display:flex; gap:14px; flex-wrap:wrap; margin-top:10px; font-size:12px;">
                             <label style="display:flex; align-items:center; gap:6px; cursor:pointer;"><input type="checkbox" data-mo-check="minDistanceVerified" data-id="${esc(o.id)}" ${o.minDistanceVerified ? 'checked' : ''}> न्यूनतम दूरी सत्यापित</label>
                             <label style="display:flex; align-items:center; gap:6px; cursor:pointer;"><input type="checkbox" data-mo-check="stackCommitteeVerified" data-id="${esc(o.id)}" ${o.stackCommitteeVerified ? 'checked' : ''}> समिति FAQ प्रमाणित</label>
                         </div>
-                        <div style="margin-top:10px;">
+                        <div style="margin-top:10px; display:flex; gap:8px; flex-wrap:wrap;">
+                            <button type="button" data-sop-action="open-quality-423" data-id="${esc(o.id)}" onclick="event.stopPropagation(); if(window.Sop20932Module){window.Sop20932Module.openQuality423('${esc(o.id)}');}" class="sop20932-btn sop20932-btn-slate">📋 परिपत्र 423 (भाग A व B) विवरण</button>
                             ${isDM
                                 ? `<button type="button" data-sop-action="dm-submit-quality" data-id="${esc(o.id)}" class="sop20932-btn sop20932-btn-orange">गुणवत्ता प्रमाणन RM को भेजें</button>`
                                 : `<button type="button" data-sop-action="rm-approve-quality" data-id="${esc(o.id)}" class="sop20932-btn sop20932-btn-emerald">गुणवत्ता निरीक्षण स्वीकृत करें</button>`}
@@ -1074,7 +1164,17 @@
                 <table><thead><tr><th>क्र.</th><th>जिला</th><th>प्रेषण प्रदायकेन्द्र</th><th>प्राप्ति प्रदायकेन्द्र</th><th>जिंस</th><th>मात्रा</th><th>उपार्जन वर्ष (FIFO)</th><th>RM स्वीकृति / आदेश क्र.</th></tr></thead><tbody>${rows || '<tr><td colspan="8" style="text-align:center;">कोई प्रस्ताव दर्ज नहीं है।</td></tr>'}</tbody></table>
             `;
         } else if (cfg.reportType === 'csms_quality') {
-            const rows = scopedOrders.map((o, idx) => `<tr><td style="text-align:center;">${idx + 1}</td><td><strong>${esc(o.orderNo)}</strong><br/>अंतिम: ${esc(formatDateDDMMYYYY(o.dueDate))}</td><td>${esc(o.fromDistrict)} → ${esc(o.toDistrict)}<br/>(${esc(o.commodity)})</td><td style="text-align:right;">${o.orderedQty} / ${o.dispatchedQty} / ${o.receivedQty}</td><td>प्रेषण: ${o.csmsDispatchEntered ? 'दर्ज' : 'लंबित'}<br/>प्राप्ति: ${o.csmsReceiptEntered ? 'दर्ज' : 'लंबित'}</td><td>${esc(o.stackNo)}<br/>दूरी: ${o.distanceKm || '-'} किमी</td><td>${esc(o.committeeMembers || '-')}<br/><strong>${o.stackCommitteeVerified ? 'FAQ मानक प्रमाणित' : 'लंबित'}</strong></td></tr>`).join('');
+            const rows = scopedOrders.map((o, idx) => {
+                const qd = ensureOrderQualityDetails(o);
+                const extra = [
+                    qd.partA.warehouseName ? `गोदाम: ${qd.partA.warehouseName}` : '',
+                    qd.partA.cropYear ? `वर्ष: ${qd.partA.cropYear}` : '',
+                    `माध्यम: ${qd.partB.transportMode} | परिणाम: ${qd.partB.qualityOutcome}`,
+                    qd.partB.qualityOutcome === 'BRL' && qd.partB.upgradationBillAmount > 0 ? `अपग्रेडेशन व्यय: ₹${qd.partB.upgradationBillAmount}` : '',
+                    qd.partB.qualityOutcome === 'Beyond FSSAI' && qd.partB.jtcDccProposalRef ? `JTC/DCC: ${qd.partB.jtcDccProposalRef}` : ''
+                ].filter(Boolean).join('<br/>');
+                return `<tr><td style="text-align:center;">${idx + 1}</td><td><strong>${esc(o.orderNo)}</strong><br/>अंतिम: ${esc(formatDateDDMMYYYY(o.dueDate))}</td><td>${esc(o.fromDistrict)} → ${esc(o.toDistrict)}<br/>(${esc(o.commodity)})</td><td style="text-align:right;">${o.orderedQty} / ${o.dispatchedQty} / ${o.receivedQty}</td><td>प्रेषण: ${o.csmsDispatchEntered ? 'दर्ज' : 'लंबित'}<br/>प्राप्ति: ${o.csmsReceiptEntered ? 'दर्ज' : 'लंबित'}</td><td>${esc(o.stackNo)}<br/>दूरी: ${o.distanceKm || '-'} किमी</td><td>${esc(o.committeeMembers || '-')}<br/><strong>${o.stackCommitteeVerified ? 'FAQ मानक प्रमाणित' : 'लंबित'}</strong>${extra ? `<br/><span style="font-size:10.5px;">${extra}</span>` : ''}</td></tr>`;
+            }).join('');
             bodyContent = `
                 <p style="margin:8px 0 10px;font-size:12px;line-height:1.6;">संदर्भित SOP के बिंदु क्रमांक 05 एवं 06 के अनुपालन में मुख्यालय द्वारा जारी अंतर-जिला परिवहन आदेशों की CSMS ऑनलाइन प्रविष्टि, न्यूनतम दूरी-न्यूनतम व्यय अनुपालन एवं स्टेक चयन समिति द्वारा किए गए गुणवत्ता निरीक्षण का प्रमाणित प्रतिवेदन निम्नानुसार है:—</p>
                 <table><thead><tr><th>क्र.</th><th>आदेश क्र. / समय-सीमा</th><th>जिला (प्रेषण → प्राप्ति)</th><th>आदेशित/प्रेषित/प्राप्त (MT)</th><th>CSMS स्थिति</th><th>स्टेक व न्यूनतम दूरी</th><th>स्टेक चयन समिति व FAQ प्रमाणन</th></tr></thead><tbody>${rows || '<tr><td colspan="7" style="text-align:center;">कोई आदेश उपलब्ध नहीं है।</td></tr>'}</tbody></table>
@@ -1228,19 +1328,189 @@
         `;
     }
 
+    function ensureSopModalElement() {
+        let modal = document.getElementById('modalSop20932');
+        if (!modal) {
+            modal = document.createElement('div');
+            modal.className = 'superv-modal-overlay';
+            modal.id = 'modalSop20932';
+            modal.innerHTML = `
+                <div class="superv-modal-box" style="max-width:780px;">
+                    <div class="superv-modal-header">
+                        <h3 style="margin:0; font-size:16px; color:var(--text-main);" id="sop20932ModalTitle">विवरण</h3>
+                        <button type="button" class="btn btn-secondary btn-sm" id="sop20932ModalCloseBtn">✕ बंद करें</button>
+                    </div>
+                    <div class="superv-modal-body" id="sop20932ModalBody" style="padding:20px;"></div>
+                </div>
+            `;
+            document.body.appendChild(modal);
+        } else if (modal.parentElement !== document.body) {
+            document.body.appendChild(modal);
+        }
+        bindModalListeners(modal);
+        return modal;
+    }
+
     function openSopModal(title, html) {
+        const modal = ensureSopModalElement();
         const titleEl = document.getElementById('sop20932ModalTitle');
         const bodyEl = document.getElementById('sop20932ModalBody');
-        const modal = document.getElementById('modalSop20932');
         if (!titleEl || !bodyEl || !modal) return;
         titleEl.textContent = title;
         bodyEl.innerHTML = html;
         modal.classList.add('open');
+        modal.style.position = 'fixed';
+        modal.style.inset = '0';
+        modal.style.display = 'flex';
+        modal.style.alignItems = 'center';
+        modal.style.justifyContent = 'center';
+        modal.style.background = 'rgba(4, 8, 15, 0.88)';
+        modal.style.opacity = '1';
+        modal.style.pointerEvents = 'auto';
+        modal.style.zIndex = '99999';
     }
 
     function closeSopModal() {
         const modal = document.getElementById('modalSop20932');
-        if (modal) modal.classList.remove('open');
+        if (modal) {
+            modal.classList.remove('open');
+            modal.style.display = 'none';
+            modal.style.opacity = '';
+            modal.style.pointerEvents = '';
+        }
+    }
+
+    function openQuality423Modal(orderId) {
+        const o = state.movementOrders.find(x => String(x.id) === String(orderId));
+        if (!o) {
+            toast('आदेश विवरण नहीं मिला, कृपया पेज रीफ़्रेश करें।', 'warn');
+            return;
+        }
+        try {
+            const qd = ensureOrderQualityDetails(o);
+            const pA = qd.partA;
+            const pB = qd.partB;
+            const replRows = (pA.stackReplacements || []).map((r, i) => `
+                <div style="font-size:11.5px; padding:6px 8px; border-radius:6px; background:rgba(15,23,42,0.55); border:1px solid rgba(71,85,105,0.4);">
+                    <strong>#${i + 1} (${esc(formatDateDDMMYYYY(r.date))}):</strong> ${esc(r.oldStackNo)} → <strong>${esc(r.newStackNo)}</strong> | कारण: ${esc(r.reason)} | पुनः हस्ताक्षर: ${r.reSigned ? 'हाँ' : 'नहीं'}
+                </div>
+            `).join('');
+            openSopModal(`परिपत्र 423 (06/01/2023) गुणवत्ता विवरण — ${esc(o.orderNo)} (${esc(o.fromDistrict)} → ${esc(o.toDistrict)})`, `
+                <form id="sop-form-quality-423" data-order-id="${esc(o.id)}" style="display:flex; flex-direction:column; gap:14px;">
+                    <div style="padding:12px; border-radius:10px; background:rgba(14,165,233,0.08); border:1px solid rgba(56,189,248,0.35);">
+                        <div style="font-weight:700; color:#38bdf8; margin-bottom:8px;">भाग A — प्रेषणकर्ता जिला प्रक्रिया (कंडिका A.1–7 एवं बिंदु 5.i–vi)</div>
+                        <div class="sop20932-grid-3">
+                            <div><label style="font-size:11px; color:var(--text-muted);">वेयरहाउस / गोदाम का नाम</label><input name="warehouseName" value="${esc(pA.warehouseName)}" class="sop20932-input" style="width:100%; margin-top:3px;"></div>
+                            <div><label style="font-size:11px; color:var(--text-muted);">उपार्जन वर्ष</label><input name="cropYear" value="${esc(pA.cropYear)}" placeholder="RMS/KMS 2025-26" class="sop20932-input" style="width:100%; margin-top:3px;"></div>
+                            <div><label style="font-size:11px; color:var(--text-muted);">चयनित स्टेक नं.</label><input name="stackNo" value="${esc(o.stackNo)}" class="sop20932-input" style="width:100%; margin-top:3px;"></div>
+                        </div>
+                        <div class="sop20932-grid-2" style="margin-top:8px;">
+                            <div><label style="font-size:11px; color:var(--text-muted);">1. जिला आपूर्ति अधिकारी/नियंत्रक (नोडल)</label><input name="dsoName" value="${esc(pA.dsoName)}" class="sop20932-input" style="width:100%; margin-top:3px;"></div>
+                            <div><label style="font-size:11px; color:var(--text-muted);">2. संबंधित जिला प्रबंधक (DM)</label><input name="dmName" value="${esc(pA.dmName)}" class="sop20932-input" style="width:100%; margin-top:3px;"></div>
+                            <div><label style="font-size:11px; color:var(--text-muted);">3. ब्रांच मैनेजर, मप्रवेलॉका (MPWLC/CWC)</label><input name="mpwlcManagerName" value="${esc(pA.mpwlcManagerName)}" class="sop20932-input" style="width:100%; margin-top:3px;"></div>
+                            <div><label style="font-size:11px; color:var(--text-muted);">4. क्षेत्रीय प्रबंधक (RM) प्रतिनिधि</label><input name="rmRepName" value="${esc(pA.rmRepName)}" class="sop20932-input" style="width:100%; margin-top:3px;"></div>
+                        </div>
+                        <div style="display:flex; gap:14px; flex-wrap:wrap; margin-top:10px; font-size:12px;">
+                            <label style="display:flex; align-items:center; gap:6px;"><input type="checkbox" name="fifoFollowed" ${pA.fifoFollowed ? 'checked' : ''}> FIFO पालन किया गया</label>
+                            <label style="display:flex; align-items:center; gap:6px;"><input type="checkbox" name="allFourSigned" ${pA.allFourSigned ? 'checked' : ''}> सभी 4 सदस्यों के अनिवार्य हस्ताक्षर पूर्ण</label>
+                        </div>
+                        <div class="sop20932-grid-2" style="margin-top:8px;">
+                            <div><label style="font-size:11px; color:var(--text-muted);">FIFO अपवाद कारण (केवल BRL होने पर)</label><input name="fifoBypassReason" value="${esc(pA.fifoBypassReason)}" class="sop20932-input" style="width:100%; margin-top:3px;"></div>
+                            <div><label style="font-size:11px; color:var(--text-muted);">प्रदायकेन्द्र / QI / MPWLC लिखित सूचना दिनांक</label><input name="intimationDate" type="date" value="${esc(pA.intimationDate)}" class="sop20932-input" style="width:100%; margin-top:3px;"></div>
+                        </div>
+                        <div style="margin-top:10px; padding:8px; border-radius:8px; background:rgba(15,23,42,0.45); border:1px dashed rgba(56,189,248,0.35);">
+                            <label style="font-size:11px; color:#38bdf8; display:block; font-weight:700;">📎 हस्ताक्षरित स्टेक चयन प्रपत्र (PDF/Image अपलोड करें, अधिकतम 3.5 MB)</label>
+                            <div style="display:flex; align-items:center; gap:10px; flex-wrap:wrap; margin-top:6px;">
+                                <input type="file" accept=".pdf,image/*" data-sop-upload="stack_format" data-order-id="${esc(o.id)}" style="font-size:11.5px; color:var(--text-main);">
+                                <span id="lbl-upload-stack_format" style="font-size:11.5px; color:#34d399;">${pA.stackFormatAttachment && pA.stackFormatAttachment.url ? `<a href="${esc(pA.stackFormatAttachment.url)}" target="_blank" style="color:#34d399;">✓ ${esc(pA.stackFormatAttachment.originalName || 'फ़ाइल देखें')}</a>` : 'कोई फ़ाइल संलग्न नहीं'}</span>
+                            </div>
+                        </div>
+                        <div style="margin-top:10px; padding:8px; border-radius:8px; background:rgba(15,23,42,0.4); border:1px solid rgba(71,85,105,0.4);">
+                            <div style="font-size:11.5px; font-weight:700; color:#fbbf24; margin-bottom:6px;">कंडिका A.7: स्टेक परिवर्तन / पुनः चयन लॉग (यदि अपरिहार्य कारण से स्टेक बदला गया हो)</div>
+                            <div style="display:flex; flex-direction:column; gap:4px; margin-bottom:6px;">${replRows || '<span style="font-size:11px; color:var(--text-muted);">कोई स्टेक परिवर्तन दर्ज नहीं।</span>'}</div>
+                            <div class="sop20932-grid-3">
+                                <input name="replOldStack" placeholder="पुराना स्टेक नं." class="sop20932-input">
+                                <input name="replNewStack" placeholder="नया स्टेक नं." class="sop20932-input">
+                                <input name="replReason" placeholder="अपरिहार्य कारण" class="sop20932-input">
+                            </div>
+                            <label style="display:flex; align-items:center; gap:6px; margin-top:6px; font-size:11.5px;"><input type="checkbox" name="replReSigned"> नए स्टेक पर समिति के पुनः हस्ताक्षर पूर्ण</label>
+                        </div>
+                        <div style="margin-top:10px; padding:8px; border-radius:8px; background:rgba(244,63,94,0.07); border:1px solid rgba(244,63,94,0.3);">
+                            <div style="font-size:11.5px; font-weight:700; color:#fb7185; margin-bottom:6px;">बिंदु 5.i–vi: प्राप्तकर्ता शिकायत पर प्रेषक DM की कार्यवाही</div>
+                            <label style="display:flex; align-items:center; gap:6px; font-size:12px; margin-bottom:6px;"><input type="checkbox" name="dispatchedFromApprovedStack" ${pA.dispatchedFromApprovedStack ? 'checked' : ''}> परिवहन चयनित स्टेक सूची के अनुसार ही हुआ</label>
+                            <div class="sop20932-grid-2">
+                                <input name="hqProposalRef" value="${esc(pA.hqProposalRef)}" placeholder="कर्मचारी उत्तरदायित्व / HQ प्रस्ताव क्र." class="sop20932-input">
+                                <input name="accountabilityNote" value="${esc(pA.accountabilityNote)}" placeholder="उत्तरदायित्व / मिलिंग नीति टीप" class="sop20932-input">
+                                <select name="millerActionStatus" class="sop20932-input">
+                                    <option value="लागू नहीं" ${pA.millerActionStatus === 'लागू नहीं' ? 'selected' : ''}>मिलर कार्यवाही: लागू नहीं</option>
+                                    <option value="मिलर से FAQ प्रतिस्थापन प्रक्रियाधीन" ${pA.millerActionStatus === 'मिलर से FAQ प्रतिस्थापन प्रक्रियाधीन' ? 'selected' : ''}>मिलर से FAQ प्रतिस्थापन प्रक्रियाधीन</option>
+                                    <option value="मिलिंग नीति अंतर्गत कार्यवाही प्रस्तावित" ${pA.millerActionStatus === 'मिलिंग नीति अंतर्गत कार्यवाही प्रस्तावित' ? 'selected' : ''}>मिलिंग नीति अंतर्गत कार्यवाही प्रस्तावित</option>
+                                </select>
+                                <input name="agencyRecoveryAmount" type="number" min="0" value="${pA.agencyRecoveryAmount || 0}" placeholder="भंडारण एजेंसी वसूली राशि (₹)" class="sop20932-input">
+                            </div>
+                            <input name="agencyRecoveryStatus" value="${esc(pA.agencyRecoveryStatus)}" placeholder="भंडारण एजेंसी / वेयरहाउस देयक वसूली स्थिति" class="sop20932-input" style="width:100%; margin-top:6px;">
+                        </div>
+                    </div>
+
+                    <div style="padding:12px; border-radius:10px; background:rgba(245,158,11,0.08); border:1px solid rgba(245,158,11,0.35);">
+                        <div style="font-weight:700; color:#fbbf24; margin-bottom:8px;">भाग B — प्राप्तकर्ता जिला प्रक्रिया (कंडिका B.1–3 एवं बिंदु 4.I–VII)</div>
+                        <div class="sop20932-grid-2">
+                            <div><label style="font-size:11px; color:var(--text-muted);">परिवहन माध्यम</label><select name="transportMode" class="sop20932-input" style="width:100%; margin-top:3px;"><option value="LRT" ${pB.transportMode === 'LRT' ? 'selected' : ''}>LRT (ट्रक द्वारा)</option><option value="रैक" ${pB.transportMode === 'रैक' ? 'selected' : ''}>रैक द्वारा (DM स्वयं परीक्षण)</option></select></div>
+                            <div><label style="font-size:11px; color:var(--text-muted);">गुणवत्ता परीक्षण परिणाम</label><select name="qualityOutcome" class="sop20932-input" style="width:100%; margin-top:3px;"><option value="FAQ मानक" ${pB.qualityOutcome === 'FAQ मानक' ? 'selected' : ''}>FAQ मानक (स्वीकृत)</option><option value="BRL" ${pB.qualityOutcome === 'BRL' ? 'selected' : ''}>BRL (निम्न गुणवत्ता - अपग्रेडेशन/प्रतिस्थापन)</option><option value="Beyond FSSAI" ${pB.qualityOutcome === 'Beyond FSSAI' ? 'selected' : ''}>Beyond FSSAI (JTC / DCC प्रस्ताव)</option></select></div>
+                        </div>
+                        <label style="display:flex; align-items:center; gap:6px; margin-top:8px; font-size:12px;"><input type="checkbox" name="unloadedSeparately" ${pB.unloadedSeparately ? 'checked' : ''}> Non-FAQ होने पर ट्रक वापस न कर गोदाम में पृथक भंडारण व 2 सैंपल लिए गए</label>
+                        <div class="sop20932-grid-3" style="margin-top:8px;">
+                            <div><label style="font-size:11px; color:var(--text-muted);">सैंपल-1 एनालिसिस रिपोर्ट दिनांक</label><input name="sample1ReportDate" type="date" value="${esc(pB.sample1ReportDate)}" class="sop20932-input" style="width:100%; margin-top:3px;"></div>
+                            <div><label style="font-size:11px; color:var(--text-muted);">प्रेषक DM को ई-मेल दिनांक</label><input name="sample1EmailToSenderDate" type="date" value="${esc(pB.sample1EmailToSenderDate)}" class="sop20932-input" style="width:100%; margin-top:3px;"></div>
+                            <div><label style="font-size:11px; color:var(--text-muted);">सैंपल-2 जिला कार्यालय जमा क्र.</label><input name="sample2DistrictDepositRef" value="${esc(pB.sample2DistrictDepositRef)}" class="sop20932-input" style="width:100%; margin-top:3px;"></div>
+                        </div>
+                        <div style="margin-top:10px; padding:8px; border-radius:8px; background:rgba(15,23,42,0.45); border:1px solid rgba(245,158,11,0.3);">
+                            <div style="font-size:11.5px; font-weight:700; color:#fbbf24; margin-bottom:6px;">BRL निराकरण (CMR: मिलर/टैग-स्टेंसिल एवं गेहूँ/मोटा अनाज: भंडारण एजेंसी)</div>
+                            <div class="sop20932-grid-3">
+                                <input name="millerName" value="${esc(pB.millerName)}" placeholder="मिलर का नाम (CMR)" class="sop20932-input">
+                                <input name="lotNo" value="${esc(pB.lotNo)}" placeholder="लॉट नं. (टैग/स्टेंसिल)" class="sop20932-input">
+                                <input name="storageAgencyName" value="${esc(pB.storageAgencyName)}" placeholder="भंडारण एजेंसी / वेयरहाउस (गेहूँ)" class="sop20932-input">
+                            </div>
+                            <div style="display:flex; gap:14px; flex-wrap:wrap; margin-top:8px; font-size:12px;">
+                                <label style="display:flex; align-items:center; gap:6px;"><input type="checkbox" name="millerReplacedFaq" ${pB.millerReplacedFaq ? 'checked' : ''}> मिलर द्वारा FAQ CMR उपलब्ध कराया गया</label>
+                                <label style="display:flex; align-items:center; gap:6px;"><input type="checkbox" name="upgradedByReceiver" ${pB.upgradedByReceiver ? 'checked' : ''}> प्राप्तकर्ता DM द्वारा अपग्रेडेशन कराया गया</label>
+                            </div>
+                            <div class="sop20932-grid-3" style="margin-top:8px;">
+                                <div><label style="font-size:11px; color:var(--text-muted);">अपग्रेडेशन व्यय बिल राशि (₹)</label><input name="upgradationBillAmount" type="number" min="0" value="${pB.upgradationBillAmount || 0}" class="sop20932-input" style="width:100%; margin-top:3px;"></div>
+                                <div><label style="font-size:11px; color:var(--text-muted);">प्रेषक DM को वसूली बिल प्रेषण दिनांक</label><input name="recoverySentToSenderDate" type="date" value="${esc(pB.recoverySentToSenderDate)}" class="sop20932-input" style="width:100%; margin-top:3px;"></div>
+                                <div><label style="font-size:11px; color:var(--text-muted);">02-09-2022 समिति पुनः परीक्षण दिनांक</label><input name="retestCommitteeDate" type="date" value="${esc(pB.retestCommitteeDate)}" class="sop20932-input" style="width:100%; margin-top:3px;"></div>
+                            </div>
+                            <label style="display:flex; align-items:center; gap:6px; margin-top:6px; font-size:12px;"><input type="checkbox" name="retestPassed" ${pB.retestPassed ? 'checked' : ''}> 02-09-2022 समिति द्वारा अपग्रेडेड खाद्यान्न FAQ प्रमाणित (PDS वितरण हेतु)</label>
+                        </div>
+                        <div style="margin-top:10px; padding:8px; border-radius:8px; background:rgba(244,63,94,0.08); border:1px solid rgba(244,63,94,0.3);">
+                            <div style="font-size:11.5px; font-weight:700; color:#fb7185; margin-bottom:6px;">Beyond FSSAI निराकरण (बिंदु 4.VII एवं 5.v–vi)</div>
+                            <div class="sop20932-grid-3">
+                                <input name="jtcDccProposalRef" value="${esc(pB.jtcDccProposalRef)}" placeholder="JTC (DCC) HQ प्रस्ताव पत्र क्र." class="sop20932-input">
+                                <input name="jtcDccProposalDate" type="date" value="${esc(pB.jtcDccProposalDate)}" class="sop20932-input">
+                                <input name="hqDisposalStatus" value="${esc(pB.hqDisposalStatus)}" placeholder="HQ निराकरण / नीलामी स्थिति" class="sop20932-input">
+                            </div>
+                            <div class="sop20932-grid-2" style="margin-top:6px;">
+                                <input name="lossAmount" type="number" min="0" value="${pB.lossAmount || 0}" placeholder="निर्धारित हानि राशि (₹)" class="sop20932-input">
+                                <input name="recoveryOrderRef" value="${esc(pB.recoveryOrderRef)}" placeholder="हानि वसूली आदेश क्र. / मिलर प्रतिस्थापन" class="sop20932-input">
+                            </div>
+                        </div>
+                        <div style="margin-top:10px; padding:8px; border-radius:8px; background:rgba(15,23,42,0.45); border:1px dashed rgba(245,158,11,0.35);">
+                            <label style="font-size:11px; color:#fbbf24; display:block; font-weight:700;">📎 एनालिसिस रिपोर्ट / JTC-DCC प्रस्ताव (PDF/Image अपलोड करें, अधिकतम 3.5 MB)</label>
+                            <div style="display:flex; align-items:center; gap:10px; flex-wrap:wrap; margin-top:6px;">
+                                <input type="file" accept=".pdf,image/*" data-sop-upload="analysis_report" data-order-id="${esc(o.id)}" style="font-size:11.5px; color:var(--text-main);">
+                                <span id="lbl-upload-analysis_report" style="font-size:11.5px; color:#34d399;">${pB.analysisAttachment && pB.analysisAttachment.url ? `<a href="${esc(pB.analysisAttachment.url)}" target="_blank" style="color:#34d399;">✓ ${esc(pB.analysisAttachment.originalName || 'फ़ाइल देखें')}</a>` : 'कोई फ़ाइल संलग्न नहीं'}</span>
+                            </div>
+                        </div>
+                    </div>
+                    <div style="display:flex; justify-content:flex-end; gap:8px;">
+                        <button type="submit" class="sop20932-btn sop20932-btn-emerald">भाग A व B विवरण सहेजें</button>
+                    </div>
+                </form>
+            `);
+        } catch (err) {
+            console.error('Error opening Circular 423 modal:', err);
+            toast('मॉडल खोलने में त्रुटि: ' + err.message, 'danger');
+        }
     }
 
     function showOfficialSopModal() {
@@ -1319,13 +1589,215 @@
         toast(dec === 'approve' ? 'प्रविष्टि RM द्वारा स्वीकृत की गई।' : dec === 'return' ? 'प्रविष्टि सुधार हेतु DM को वापस भेजी गई।' : 'विशेष RM कार्यवाही दर्ज की गई।', dec === 'approve' ? 'success' : 'warn');
     }
 
-    function bindEvents() {
-        const root = document.getElementById('sop20932Root');
-        const modal = document.getElementById('modalSop20932');
+    function bindModalListeners(modalEl) {
+        const modal = modalEl || document.getElementById('modalSop20932');
+        if (!modal || modal.dataset.sopBound === '1') return;
+        modal.dataset.sopBound = '1';
         const closeBtn = document.getElementById('sop20932ModalCloseBtn');
         if (closeBtn) closeBtn.addEventListener('click', closeSopModal);
-        if (modal) modal.addEventListener('click', e => { if (e.target === modal) closeSopModal(); });
+        modal.addEventListener('click', e => { if (e.target === modal) closeSopModal(); });
 
+        modal.addEventListener('submit', async e => {
+            const form = e.target;
+            if (!form || !form.id) return;
+            e.preventDefault();
+            const fd = new FormData(form);
+
+            if (form.id === 'sop-form-add-center') {
+                const csms = Number(fd.get('csmsStock')) || 0;
+                const phys = Number(fd.get('physicalStock')) || 0;
+                const id = 'ic-' + Date.now();
+                const diff = csms - phys;
+                state.stockCenters.push({
+                    id, district: state.selectedDistrict, center: fd.get('center'), commodity: fd.get('commodity'),
+                    alloc3m: Number(fd.get('alloc3m')) || 0, csmsStock: csms, physicalStock: phys,
+                    wlcStatus: diff === 0 ? 'मिलान पूर्ण' : 'RM अनुमोदन लंबित',
+                    demandSubmittedByDM: false, rmApproved: diff === 0, rmRemark: ''
+                });
+                if (diff !== 0) {
+                    upsertApproval({
+                        pointNo: 1, pointLabel: 'बिंदु 01: CSMS–भौतिक स्टॉक WLC सुधार', district: state.selectedDistrict,
+                        title: `${fd.get('center')} — ${Math.abs(diff)} MT CSMS अंतर सुधार`,
+                        summary: `${fd.get('commodity')} | CSMS: ${csms} MT | भौतिक: ${phys} MT`,
+                        dmNote: `DM ${state.selectedDistrict} द्वारा नया प्रदायकेन्द्र अंतर दर्ज।`,
+                        refType: 'stock', refId: id
+                    });
+                }
+                closeSopModal(); await persistStateToBackend(); renderAll();
+                toast('प्रदायकेन्द्र सहेजा गया।');
+            } else if (form.id === 'sop-form-add-order') {
+                state.movementOrders.unshift({
+                    id: 'mo-' + Date.now(), orderNo: fd.get('orderNo'), issueDate: new Date().toISOString().slice(0, 10),
+                    dueDate: fd.get('dueDate'), fromDistrict: fd.get('fromDistrict'), toDistrict: fd.get('toDistrict'),
+                    commodity: fd.get('commodity'), orderedQty: Number(fd.get('orderedQty')) || 0,
+                    dispatchedQty: 0, receivedQty: 0, csmsDispatchEntered: false, csmsReceiptEntered: false,
+                    minDistanceVerified: false, distanceKm: 0, stackCommitteeVerified: false, committeeMembers: '',
+                    stackNo: 'स्टेक चयन प्रतीक्षित', transporter: fd.get('transporter'), status: 'प्रगति पर',
+                    rmCsmsApproved: false, rmQualityApproved: false
+                });
+                closeSopModal(); await persistStateToBackend(); renderAll();
+                toast('मुख्यालय परिवहन आदेश दर्ज किया गया।');
+            } else if (form.id === 'sop-form-add-intra') {
+                const id = 'id-' + Date.now();
+                state.intraDistrictTransfers.unshift({
+                    id, district: state.selectedDistrict, fromCenter: fd.get('fromCenter'), toCenter: fd.get('toCenter'),
+                    commodity: fd.get('commodity'), qty: Number(fd.get('qty')) || 0, cropYear: fd.get('cropYear'),
+                    annadoot13mCovered: true, fifoVerified: true, rmApproval: 'RM अनुमोदन लंबित', approvalOrderNo: '', rmRemark: ''
+                });
+                upsertApproval({
+                    pointNo: 4, pointLabel: 'बिंदु 04: 13-माह FIFO अंतर-प्रदायकेन्द्र प्रस्ताव', district: state.selectedDistrict,
+                    title: `${fd.get('fromCenter')} → ${fd.get('toCenter')} (${fd.get('qty')} MT ${fd.get('commodity')})`,
+                    summary: `${fd.get('cropYear')} | 13 माह अन्नदूत एवं FIFO सत्यापित`,
+                    dmNote: fd.get('note'), refType: 'intra', refId: id
+                });
+                closeSopModal(); await persistStateToBackend(); renderAll();
+                toast('अंतर-प्रदायकेन्द्र FIFO प्रस्ताव RM अनुमोदन इनबॉक्स में भेजा गया।');
+            } else if (form.id === 'sop-form-add-ext') {
+                const id = 'ext-' + Date.now();
+                state.extensionRequests.unshift({
+                    id, district: state.selectedDistrict, orderNo: fd.get('orderNo'),
+                    originalDueDate: fd.get('originalDueDate'), requestedDate: fd.get('requestedDate'),
+                    reason: fd.get('reason'), rmOpinion: '', status: 'RM अनुमोदन लंबित'
+                });
+                upsertApproval({
+                    pointNo: 8, pointLabel: 'बिंदु 08: परिवहन अवधि विस्तार अनुरोध', district: state.selectedDistrict,
+                    title: `आदेश ${fd.get('orderNo')} — अवधि विस्तार रिक्वेस्ट`,
+                    summary: `मूल तिथि: ${formatDateDDMMYYYY(fd.get('originalDueDate'))} → वांछित: ${formatDateDDMMYYYY(fd.get('requestedDate'))}`,
+                    dmNote: fd.get('reason'), refType: 'extension', refId: id
+                });
+                closeSopModal(); await persistStateToBackend(); renderAll();
+                toast('अवधि विस्तार रिक्वेस्ट RM अनुमोदन इनबॉक्स में भेजी गई।');
+            } else if (form.id === 'sop-form-add-trans') {
+                const id = 'tr-' + Date.now();
+                const penalty = Number(fd.get('dmPenaltyAmount')) || 0;
+                state.transporterActions.unshift({
+                    id, district: state.selectedDistrict, orderNo: fd.get('orderNo'), transporter: fd.get('transporter'),
+                    delayDays: Number(fd.get('delayDays')) || 0, dmActionStatus: fd.get('dmActionStatus'),
+                    dmPenaltyAmount: penalty, dmNote: fd.get('dmNote'),
+                    rmReviewStatus: fd.get('dmActionStatus') === 'कार्यवाही नहीं की गई' ? 'RM हस्तक्षेप आवश्यक' : 'RM अनुमोदन लंबित',
+                    rmDirectAction: ''
+                });
+                upsertApproval({
+                    pointNo: 9, pointLabel: 'बिंदु 09: विलंबित परिवहनकर्ता कार्यवाही समीक्षा', district: state.selectedDistrict,
+                    title: `${fd.get('transporter')} — ${fd.get('delayDays')} दिवस विलंब (₹${penalty.toLocaleString('en-IN')})`,
+                    summary: `आदेश ${fd.get('orderNo')} | ${fd.get('dmActionStatus')}`,
+                    dmNote: fd.get('dmNote'), refType: 'transporter', refId: id
+                });
+                closeSopModal(); await persistStateToBackend(); renderAll();
+                toast('परिवहनकर्ता कार्यवाही RM समीक्षा इनबॉक्स में भेजी गई।');
+            } else if (form.id === 'sop-form-quality-423') {
+                const orderId = form.dataset.orderId;
+                const o = state.movementOrders.find(x => String(x.id) === String(orderId));
+                if (o) {
+                    const prev = ensureOrderQualityDetails(o);
+                    const dso = String(fd.get('dsoName') || '').trim();
+                    const dm = String(fd.get('dmName') || '').trim();
+                    const mpwlc = String(fd.get('mpwlcManagerName') || '').trim();
+                    const rmRep = String(fd.get('rmRepName') || '').trim();
+                    const replOld = String(fd.get('replOldStack') || '').trim();
+                    const replNew = String(fd.get('replNewStack') || '').trim();
+                    const replReason = String(fd.get('replReason') || '').trim();
+                    const nextRepl = [...(prev.partA.stackReplacements || [])];
+                    if (replOld && replNew) {
+                        nextRepl.push({
+                            date: new Date().toISOString().slice(0, 10),
+                            oldStackNo: replOld,
+                            newStackNo: replNew,
+                            reason: replReason || 'समिति अनुमोदित परिवर्तन',
+                            reSigned: !!fd.get('replReSigned')
+                        });
+                        o.stackNo = replNew;
+                    } else {
+                        o.stackNo = String(fd.get('stackNo') || o.stackNo).trim();
+                    }
+                    const memberSummary = [dso && `DSO: ${dso}`, dm && `DM: ${dm}`, mpwlc && `MPWLC: ${mpwlc}`, rmRep && `RM प्रतिनिधि: ${rmRep}`].filter(Boolean).join(', ');
+                    if (memberSummary) o.committeeMembers = memberSummary;
+                    if (fd.get('allFourSigned')) o.stackCommitteeVerified = true;
+
+                    o.qualityDetails = {
+                        partA: {
+                            warehouseName: String(fd.get('warehouseName') || '').trim(),
+                            cropYear: String(fd.get('cropYear') || '').trim(),
+                            fifoFollowed: !!fd.get('fifoFollowed'),
+                            fifoBypassReason: String(fd.get('fifoBypassReason') || '').trim(),
+                            dsoName: dso,
+                            dmName: dm,
+                            mpwlcManagerName: mpwlc,
+                            rmRepName: rmRep,
+                            allFourSigned: !!fd.get('allFourSigned'),
+                            intimationDate: String(fd.get('intimationDate') || '').trim(),
+                            stackReplacements: nextRepl,
+                            dispatchedFromApprovedStack: !!fd.get('dispatchedFromApprovedStack'),
+                            accountabilityNote: String(fd.get('accountabilityNote') || '').trim(),
+                            hqProposalRef: String(fd.get('hqProposalRef') || '').trim(),
+                            millerActionStatus: String(fd.get('millerActionStatus') || 'लागू नहीं'),
+                            agencyRecoveryStatus: String(fd.get('agencyRecoveryStatus') || 'लागू नहीं').trim(),
+                            agencyRecoveryAmount: Number(fd.get('agencyRecoveryAmount')) || 0,
+                            stackFormatAttachment: prev.partA.stackFormatAttachment
+                        },
+                        partB: {
+                            transportMode: String(fd.get('transportMode') || 'LRT'),
+                            qualityOutcome: String(fd.get('qualityOutcome') || 'FAQ मानक'),
+                            unloadedSeparately: !!fd.get('unloadedSeparately'),
+                            sample1ReportDate: String(fd.get('sample1ReportDate') || '').trim(),
+                            sample1EmailToSenderDate: String(fd.get('sample1EmailToSenderDate') || '').trim(),
+                            sample2DistrictDepositRef: String(fd.get('sample2DistrictDepositRef') || '').trim(),
+                            millerName: String(fd.get('millerName') || '').trim(),
+                            lotNo: String(fd.get('lotNo') || '').trim(),
+                            millerReplacedFaq: !!fd.get('millerReplacedFaq'),
+                            upgradedByReceiver: !!fd.get('upgradedByReceiver'),
+                            storageAgencyName: String(fd.get('storageAgencyName') || '').trim(),
+                            upgradationBillAmount: Number(fd.get('upgradationBillAmount')) || 0,
+                            recoverySentToSenderDate: String(fd.get('recoverySentToSenderDate') || '').trim(),
+                            retestCommitteeDate: String(fd.get('retestCommitteeDate') || '').trim(),
+                            retestPassed: !!fd.get('retestPassed'),
+                            jtcDccProposalRef: String(fd.get('jtcDccProposalRef') || '').trim(),
+                            jtcDccProposalDate: String(fd.get('jtcDccProposalDate') || '').trim(),
+                            hqDisposalStatus: String(fd.get('hqDisposalStatus') || '').trim(),
+                            lossAmount: Number(fd.get('lossAmount')) || 0,
+                            recoveryOrderRef: String(fd.get('recoveryOrderRef') || '').trim(),
+                            analysisAttachment: prev.partB.analysisAttachment
+                        }
+                    };
+                }
+                closeSopModal(); await persistStateToBackend(); renderAll();
+                toast('परिपत्र 423 (भाग A व B) गुणवत्ता विवरण सहेजा गया।');
+            }
+        });
+
+        modal.addEventListener('change', async e => {
+            const input = e.target;
+            if (!input || !input.dataset || !input.dataset.sopUpload) return;
+            const docType = input.dataset.sopUpload;
+            const orderId = input.dataset.orderId;
+            const file = input.files && input.files[0];
+            if (!file) return;
+            const lbl = document.getElementById(`lbl-upload-${docType}`);
+            if (lbl) lbl.textContent = 'अपलोड हो रहा है...';
+            try {
+                const att = await uploadSopAttachment(orderId, docType, file);
+                const o = state.movementOrders.find(x => String(x.id) === String(orderId));
+                if (o && att) {
+                    const qd = ensureOrderQualityDetails(o);
+                    if (docType === 'stack_format') qd.partA.stackFormatAttachment = att;
+                    else qd.partB.analysisAttachment = att;
+                    o.qualityDetails = qd;
+                    await persistStateToBackend();
+                }
+                if (lbl && att) {
+                    lbl.innerHTML = `<a href="${esc(att.url)}" target="_blank" style="color:#34d399;">✓ ${esc(att.originalName)}</a>`;
+                }
+                toast('फ़ाइल सफलतापूर्वक अपलोड हो गई।');
+            } catch (err) {
+                if (lbl) lbl.textContent = 'त्रुटि: ' + err.message;
+                toast(err.message || 'अपलोड विफल', 'danger');
+            }
+        });
+    }
+
+    function bindEvents() {
+        const root = document.getElementById('sop20932Root');
+        bindModalListeners(document.getElementById('modalSop20932'));
         if (!root) return;
 
         root.addEventListener('click', async e => {
@@ -1499,6 +1971,10 @@
                     await persistStateToBackend(); renderAll();
                     toast(`आदेश ${o.orderNo} की CSMS प्रविष्टि RM द्वारा सत्यापित।`);
                 }
+                return;
+            }
+            if (act === 'open-quality-423') {
+                openQuality423Modal(btn.dataset.id);
                 return;
             }
             if (act === 'dm-submit-quality') {
@@ -1735,99 +2211,6 @@
                 }
             }
         });
-
-        if (modal) {
-            modal.addEventListener('submit', async e => {
-                const form = e.target;
-                if (!form || !form.id) return;
-                e.preventDefault();
-                const fd = new FormData(form);
-
-                if (form.id === 'sop-form-add-center') {
-                    const csms = Number(fd.get('csmsStock')) || 0;
-                    const phys = Number(fd.get('physicalStock')) || 0;
-                    const id = 'ic-' + Date.now();
-                    const diff = csms - phys;
-                    state.stockCenters.push({
-                        id, district: state.selectedDistrict, center: fd.get('center'), commodity: fd.get('commodity'),
-                        alloc3m: Number(fd.get('alloc3m')) || 0, csmsStock: csms, physicalStock: phys,
-                        wlcStatus: diff === 0 ? 'मिलान पूर्ण' : 'RM अनुमोदन लंबित',
-                        demandSubmittedByDM: false, rmApproved: diff === 0, rmRemark: ''
-                    });
-                    if (diff !== 0) {
-                        upsertApproval({
-                            pointNo: 1, pointLabel: 'बिंदु 01: CSMS–भौतिक स्टॉक WLC सुधार', district: state.selectedDistrict,
-                            title: `${fd.get('center')} — ${Math.abs(diff)} MT CSMS अंतर सुधार`,
-                            summary: `${fd.get('commodity')} | CSMS: ${csms} MT | भौतिक: ${phys} MT`,
-                            dmNote: `DM ${state.selectedDistrict} द्वारा नया प्रदायकेन्द्र अंतर दर्ज।`,
-                            refType: 'stock', refId: id
-                        });
-                    }
-                    closeSopModal(); await persistStateToBackend(); renderAll();
-                    toast('प्रदायकेन्द्र सहेजा गया।');
-                } else if (form.id === 'sop-form-add-order') {
-                    state.movementOrders.unshift({
-                        id: 'mo-' + Date.now(), orderNo: fd.get('orderNo'), issueDate: new Date().toISOString().slice(0, 10),
-                        dueDate: fd.get('dueDate'), fromDistrict: fd.get('fromDistrict'), toDistrict: fd.get('toDistrict'),
-                        commodity: fd.get('commodity'), orderedQty: Number(fd.get('orderedQty')) || 0,
-                        dispatchedQty: 0, receivedQty: 0, csmsDispatchEntered: false, csmsReceiptEntered: false,
-                        minDistanceVerified: false, distanceKm: 0, stackCommitteeVerified: false, committeeMembers: '',
-                        stackNo: 'स्टेक चयन प्रतीक्षित', transporter: fd.get('transporter'), status: 'प्रगति पर',
-                        rmCsmsApproved: false, rmQualityApproved: false
-                    });
-                    closeSopModal(); await persistStateToBackend(); renderAll();
-                    toast('मुख्यालय परिवहन आदेश दर्ज किया गया।');
-                } else if (form.id === 'sop-form-add-intra') {
-                    const id = 'id-' + Date.now();
-                    state.intraDistrictTransfers.unshift({
-                        id, district: state.selectedDistrict, fromCenter: fd.get('fromCenter'), toCenter: fd.get('toCenter'),
-                        commodity: fd.get('commodity'), qty: Number(fd.get('qty')) || 0, cropYear: fd.get('cropYear'),
-                        annadoot13mCovered: true, fifoVerified: true, rmApproval: 'RM अनुमोदन लंबित', approvalOrderNo: '', rmRemark: ''
-                    });
-                    upsertApproval({
-                        pointNo: 4, pointLabel: 'बिंदु 04: 13-माह FIFO अंतर-प्रदायकेन्द्र प्रस्ताव', district: state.selectedDistrict,
-                        title: `${fd.get('fromCenter')} → ${fd.get('toCenter')} (${fd.get('qty')} MT ${fd.get('commodity')})`,
-                        summary: `${fd.get('cropYear')} | 13 माह अन्नदूत एवं FIFO सत्यापित`,
-                        dmNote: fd.get('note'), refType: 'intra', refId: id
-                    });
-                    closeSopModal(); await persistStateToBackend(); renderAll();
-                    toast('अंतर-प्रदायकेन्द्र FIFO प्रस्ताव RM अनुमोदन इनबॉक्स में भेजा गया।');
-                } else if (form.id === 'sop-form-add-ext') {
-                    const id = 'ext-' + Date.now();
-                    state.extensionRequests.unshift({
-                        id, district: state.selectedDistrict, orderNo: fd.get('orderNo'),
-                        originalDueDate: fd.get('originalDueDate'), requestedDate: fd.get('requestedDate'),
-                        reason: fd.get('reason'), rmOpinion: '', status: 'RM अनुमोदन लंबित'
-                    });
-                    upsertApproval({
-                        pointNo: 8, pointLabel: 'बिंदु 08: परिवहन अवधि विस्तार अनुरोध', district: state.selectedDistrict,
-                        title: `आदेश ${fd.get('orderNo')} — अवधि विस्तार रिक्वेस्ट`,
-                        summary: `मूल तिथि: ${formatDateDDMMYYYY(fd.get('originalDueDate'))} → वांछित: ${formatDateDDMMYYYY(fd.get('requestedDate'))}`,
-                        dmNote: fd.get('reason'), refType: 'extension', refId: id
-                    });
-                    closeSopModal(); await persistStateToBackend(); renderAll();
-                    toast('अवधि विस्तार रिक्वेस्ट RM अनुमोदन इनबॉक्स में भेजी गई।');
-                } else if (form.id === 'sop-form-add-trans') {
-                    const id = 'tr-' + Date.now();
-                    const penalty = Number(fd.get('dmPenaltyAmount')) || 0;
-                    state.transporterActions.unshift({
-                        id, district: state.selectedDistrict, orderNo: fd.get('orderNo'), transporter: fd.get('transporter'),
-                        delayDays: Number(fd.get('delayDays')) || 0, dmActionStatus: fd.get('dmActionStatus'),
-                        dmPenaltyAmount: penalty, dmNote: fd.get('dmNote'),
-                        rmReviewStatus: fd.get('dmActionStatus') === 'कार्यवाही नहीं की गई' ? 'RM हस्तक्षेप आवश्यक' : 'RM अनुमोदन लंबित',
-                        rmDirectAction: ''
-                    });
-                    upsertApproval({
-                        pointNo: 9, pointLabel: 'बिंदु 09: विलंबित परिवहनकर्ता कार्यवाही समीक्षा', district: state.selectedDistrict,
-                        title: `${fd.get('transporter')} — ${fd.get('delayDays')} दिवस विलंब (₹${penalty.toLocaleString('en-IN')})`,
-                        summary: `आदेश ${fd.get('orderNo')} | ${fd.get('dmActionStatus')}`,
-                        dmNote: fd.get('dmNote'), refType: 'transporter', refId: id
-                    });
-                    closeSopModal(); await persistStateToBackend(); renderAll();
-                    toast('परिवहनकर्ता कार्यवाही RM समीक्षा इनबॉक्स में भेजी गई।');
-                }
-            });
-        }
     }
 
     let eventsBound = false;
@@ -1860,6 +2243,25 @@
                 }
                 renderAll();
             }
+        },
+        openQuality423(orderId) {
+            if (!eventsBound) {
+                bindEvents();
+                eventsBound = true;
+            }
+            openQuality423Modal(orderId);
         }
     };
+
+    if (document.readyState === 'loading') {
+        document.addEventListener('DOMContentLoaded', () => {
+            if (!eventsBound && document.getElementById('sop20932Root')) {
+                bindEvents();
+                eventsBound = true;
+            }
+        });
+    } else if (!eventsBound && document.getElementById('sop20932Root')) {
+        bindEvents();
+        eventsBound = true;
+    }
 })();

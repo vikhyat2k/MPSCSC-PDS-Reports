@@ -27,7 +27,7 @@ syc<!--
 | Open Low Issues | 0 |
 | Completed Milestones | 29 |
 | Pending Milestones | 0 |
-| Last Code Change | 09 Dec 2026 — Feature: Full Interactive DM → RM SOP (20932) Workflow, 7-Table SQLite Persistence, Official A4 Print/PDF Studio & Duplicate DOM/Sidebar Fix (`public/sop20932.js`, `public/supervision.html`, `public/supervision.css`, `public/supervision_logic.js`, `server/database/db.js`, `server.js`) |
+| Last Code Change | 09 Dec 2026 — Feature: Upgraded SOP Point 6 with Full Circular 423 (06/01/2023) Part A (Sender) & Part B (Receiver) Non-FAQ/BRL/Beyond FSSAI Quality Workflow, 4-Member Committee, Stack Replacement Log & File Upload (`public/sop20932.js`, `server/database/db.js`, `server.js`) |
 | Server Status | Production-ready (run START_PORTAL.bat or CREATE_DESKTOP_SHORTCUTS.bat) |
 | CAPTCHA Solver | Active (Jimp + Tesseract, ~60% accuracy) |
 | Supervision Module | Active (`/supervision`, `supervision.html` · Orders 3/1, 3/2, SOP 20932, Common Rice KMS 2025-26 & Official Gmail Tasks) |
@@ -629,7 +629,7 @@ Tracks implementation status of all major features.
 | SCM Portal Offline & Connection Refused Handling | COMPLETE | YES | Detected portal server connection refusal (ERR_CONNECTION_REFUSED / ECONNREFUSED) without failing over to insecure HTTP blocked by Chromium (ERR_BLOCKED_BY_CLIENT); cleanly surfaces portal maintenance banner in UI (ISSUE-071) |
 | Sector 9 Lifting & Scraper roType Reconciliation | COMPLETE | YES | Fully reconciled Sector 9 (Chicholi) lifting to 100.0% (2,704.39 / 2,704.39 Qt, remaining 0) across scraper_v2.js, dataProcessor.js, and DB reports (#657 and #658); hardened PDF error handling (ISSUE-078) |
 | Agent Workflow Rules (All Projects) | COMPLETE | YES | Enforced mandatory process rules: brainstorming before new features/changes, systematic-debugging before bug fixes, and verification-before-completion before claiming completion (.agents/AGENTS.md, ~/.gemini/config/AGENTS.md, ~/.gemini/config/GEMINI.md, ~/.agents/AGENTS.md) |
-| PDS Lifting & Distribution Supervision SOP (Order 20932 / 07.12.2026) — Full DM → RM Workflow | COMPLETE | YES | Upgraded `view-pds-sop` into full interactive DM (Betul 10 issue centers) → RM (Narmadapuram division) workflow (`public/sop20932.js`) with 7 inner tabs, 7 normalized SQLite tables (`sop20932_*`), `/api/supervision/sop20932/*` REST API + `localStorage` fallback, live RM Approve/Return/Special Action sync, and 6 white-paper A4 portrait printable reports (`#official-print-root`) |
+| PDS Lifting & Distribution Supervision SOP (Order 20932 / 07.12.2026) — Full DM → RM Workflow | COMPLETE | YES | Upgraded `view-pds-sop` into full interactive DM (Betul 10 issue centers) → RM (Narmadapuram division) workflow (`public/sop20932.js`) with 7 inner tabs, 7 normalized SQLite tables (`sop20932_*` incl. `quality_details_json`), Circular 423 (06/01/2023) Part A & Part B quality/Non-FAQ/BRL/Beyond FSSAI tracking with PDF/image uploads, `/api/supervision/sop20932/*` REST API + `localStorage` fallback, live RM Approve/Return/Special Action sync, and 6 white-paper A4 portrait printable reports (`#official-print-root`) |
 
 ---
 
@@ -829,7 +829,7 @@ Tracks what has been tested and confirmed working.
 | Chicholi Lifting Disparity Fix & Welfare PDF Generation Resilience | End-to-End Analytics, Data Processor & PDF Verification | VERIFIED | 24 Nov 2026 | tests/test-chicholi-lifting-and-welfare-pdf.js verifies Chicholi Block 100.0% lifting (Alloc: 2,704.4 Qt == Disp: 2,704.4 Qt, remaining: 0) with shop 3104017 roType: 'Regular' scoping & defensive dispatch clamping, plus October 2026 Welfare reports (#632 and #649) generating full 195KB+ PDFs with 22 sectors and leading /api/generate-pdf path |
 | Sector 9 Lifting Reconciled on Scraper, Data Processor & Report #658 | End-to-End Scraper, Data Processor, Live DB & HTTP Verification | VERIFIED | 24 Nov 2026 | Verified SCM scraper roType filtering on lifting adjustments, dataProcessor sector allocation & dispatch strict derivation from shop dispatches, Report #658 DB reconciliation (Alloc: 2,704.39 Qt, Disp: 2,704.39 Qt, Lift %: 100.0%, Remaining: 0), Excel & PDF regenerations, and client/server PDF error reporting without generic "Unknown error" (ISSUE-078) |
 | Global & Workspace Agent Workflow Rules Enforced | Process & Rules Configuration Verification | VERIFIED | 25 Nov 2026 | Verified rule files written to global config paths (~/.gemini/config/AGENTS.md, ~/.gemini/config/GEMINI.md, ~/.agents/AGENTS.md) and workspace project (.agents/AGENTS.md), strictly enforcing brainstorming, systematic-debugging, and verification-before-completion across all projects |
-| PDS Lifting & Distribution Supervision SOP (Order 20932 / 07.12.2026) — Full DM → RM Workflow | Automated DB, API, UI & Live HTTP Verification | VERIFIED | 09 Dec 2026 | `node -c` syntax checks, `tests/test-pds-sop-20932.js` (7 `sop20932_*` tables, 10 Betul issue centers, RM decision sync, 4 API routes, 7 tabs, 6 A4 print reports, strict letterhead & `DD/MM/YYYY`), and live HTTP `GET`/`POST /api/supervision/sop20932/state` (`200 OK`) all verified passing |
+| PDS Lifting & Distribution Supervision SOP (Order 20932 / 07.12.2026) — Full DM → RM Workflow + Circular 423 Point 6 | Automated DB, API, UI & Live HTTP Verification | VERIFIED | 09 Dec 2026 | `node -c` syntax checks, `tests/test-pds-sop-20932.js` (7 `sop20932_*` tables incl. `quality_details_json`, cycle-scoped seed IDs, 10 Betul issue centers, RM decision sync, 6 API routes incl. upload/attachments, 7 tabs, 6 A4 print reports, Circular 423 Part A & Part B), and live HTTP `GET state`, `POST upload`, `GET attachments` (`200 OK`) all verified passing |
 
 ---
 
@@ -918,6 +918,30 @@ Tracks what has been tested and confirmed working.
 ---
 
 ## 20. CHANGE LOG (DATEWISE)
+
+### 2026-12-09 | Bug Fix: Unclosed `#panelGmailGemini` Div Trapping `#modalSop20932` (and Other Modals) Inside `#modalGmailStatus`
+
+Files: `server.js`, `public/supervision.html`, `public/supervision.css`, `public/sop20932.js`, `PROJECT_DOCS.md`
+Type: Bug Fix / DOM Hierarchy, Modal Visibility & Browser Caching
+
+- ROOT CAUSE:
+  - In `public/supervision.html`, `#panelGmailGemini` (inside `#modalGmailStatus`) was missing one closing `</div>` at line 1995, causing `#modalTaskForm`, `#modalTaskDetail`, `#modalSop20932`, and `#official-print-root` to be parsed as nested descendants inside the hidden `#modalGmailStatus` overlay (`0x0` bounding box, completely invisible on screen even when `.open` was toggled).
+  - Additionally, `.sop20932-btn-slate` lacked a dark-theme rule in `public/supervision.css`, and `express.static('public')` had no `Cache-Control: no-cache` header on `.html/.js/.css`.
+- FIX:
+  - Added the missing closing `</div>` for `#panelGmailGemini` in `public/supervision.html` (restoring `FINAL DEPTH: 0` and top-level `<body>` nesting for `#modalTaskForm`, `#modalTaskDetail`, `#modalSop20932`, and `#official-print-root`), and bumped asset query strings to `?v=20261209_426`.
+  - Updated `ensureSopModalElement()` in `public/sop20932.js` to always promote `#modalSop20932` directly onto `document.body`, added `.sop20932-btn-slate` styling in `public/supervision.css`, refactored direct `openQuality423Modal(orderId)`, and added `Cache-Control: no-cache, must-revalidate` for `.html/.js/.css` in `server.js`.
+  - Visually verified via headless Chromium screenshots (`sop_tab_5_6_fixed.png`, `modal_423_partA_fixed.png`, `modal_423_partB_fixed.png`, `modal_423_rm_fixed.png`) on `http://localhost:3000/supervision.html` across both DM & RM modes, plus end-to-end form save, PDF upload (`✓ test_upload_423.pdf`), and post-reload persistence (`WLC इटारसी परीक्षण`), with `node -c` and `tests/test-pds-sop-20932.js` passing.
+
+### 2026-12-09 | Feature: SOP Point 6 Upgraded with Circular 423 (06/01/2023) Part A & Part B Non-FAQ/BRL/Beyond FSSAI Quality Workflow
+
+Files: `server/database/db.js`, `server.js`, `public/sop20932.js`, `tests/test-pds-sop-20932.js`, `PROJECT_DOCS.md`
+Type: Feature / Quality Control & Attachment Persistence
+
+- WHAT WAS CHANGED:
+  - **Database Schema & Multi-Cycle Seed Fix**: Added `quality_details_json` column to `sop20932_movement_orders` (with safe `ALTER TABLE` migration) and scoped seed IDs by cycle hash in `getInitialSop20932SeedData` so multi-cycle creation never hits `SQLITE_CONSTRAINT` primary-key collisions.
+  - **Attachment Upload/Download API**: Added `POST /api/supervision/sop20932/upload` (validating `.pdf`/`.jpg`/`.jpeg`/`.png`/`.webp` up to 3.5 MB in `uploads/sop20932/`) and `GET /api/supervision/sop20932/attachments/:filename` in `server.js`.
+  - **Circular 423 (06/01/2023) Modal & UI on Every Order**: Added `📋 परिपत्र 423 (भाग A व B) विवरण` (`open-quality-423` / `sop-form-quality-423`) in `public/sop20932.js` with both **Part A (Sender District)** (warehouse, crop year, 4 mandatory committee members, all-4-signed checkbox, intimation date, FIFO/BRL bypass reason, A.7 stack replacement log, Point 5.i–vi complaint/accountability/Milling Policy/agency recovery, signed stack format upload) and **Part B (Receiver District)** (`LRT`/`रैक`, `FAQ`/`BRL`/`Beyond FSSAI`, separate unloading + 2-sample tracking, CMR miller/lot/tag/stencil & FAQ replacement vs Receiver upgradation, wheat storage agency & upgradation bill recovery, `02-09-2022` committee re-test, Beyond FSSAI JTC/DCC & loss recovery, analysis report upload). Enriched Report #4 (`csms_quality`) summary column.
+  - **Verification**: `node -c` checks, `node tests/test-pds-sop-20932.js`, and live HTTP `GET /api/supervision/sop20932/state`, `POST /api/supervision/sop20932/upload`, `GET /api/supervision/sop20932/attachments/:filename` (`200 OK`) all passed.
 
 ### 2026-12-09 | Feature: Full Interactive DM → RM SOP (20932) Workflow & Official A4 Print Studio
 

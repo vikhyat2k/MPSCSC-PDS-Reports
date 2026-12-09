@@ -416,7 +416,14 @@ app.use('/reports', requireReportAuth, express.static(path.join(__dirname, 'repo
 }));
 
 // Public assets from 'public' folder (index/html pages guarded above by requirePageAuth)
-app.use(express.static('public', { index: false }));
+app.use(express.static('public', {
+    index: false,
+    setHeaders: (res, filePath) => {
+        if (/\.(html|js|css)$/i.test(filePath)) {
+            res.setHeader('Cache-Control', 'no-cache, must-revalidate');
+        }
+    }
+}));
 
 // Explicit PWA routes for PWABuilder & Mobile APK Support
 app.get('/manifest.json', (req, res) => {
@@ -4916,6 +4923,70 @@ app.post('/api/supervision/sop20932/reset', async (req, res) => {
     } catch (err) {
         console.error('Error resetting SOP 20932 state:', err);
         res.status(500).json({ error: 'Failed to reset SOP 20932 state: ' + err.message });
+    }
+});
+
+const SOP20932_UPLOAD_DIR = path.join(__dirname, 'uploads', 'sop20932');
+const SOP20932_ALLOWED_EXTS = new Set(['.pdf', '.jpg', '.jpeg', '.png', '.webp']);
+
+app.post('/api/supervision/sop20932/upload', async (req, res) => {
+    try {
+        const { orderId, docType, fileName, mimeType, dataBase64 } = req.body || {};
+        if (!dataBase64 || !fileName) {
+            return res.status(400).json({ error: 'फ़ाइल डेटा और नाम आवश्यक है' });
+        }
+        const ext = path.extname(String(fileName)).toLowerCase();
+        if (!SOP20932_ALLOWED_EXTS.has(ext)) {
+            return res.status(400).json({ error: 'केवल PDF, JPG, PNG या WEBP फ़ाइलें अनुमत हैं' });
+        }
+        const cleanB64 = String(dataBase64).replace(/^data:[^;]+;base64,/, '');
+        const buffer = Buffer.from(cleanB64, 'base64');
+        if (!buffer.length || buffer.length > 3.5 * 1024 * 1024) {
+            return res.status(400).json({ error: 'फ़ाइल आकार 3.5 MB से कम होना चाहिए' });
+        }
+        await fs.promises.mkdir(SOP20932_UPLOAD_DIR, { recursive: true });
+        const safePrefix = String(docType || 'doc').replace(/[^a-z0-9_-]/gi, '').slice(0, 24) || 'doc';
+        const safeOrder = String(orderId || 'ord').replace(/[^a-z0-9_-]/gi, '').slice(0, 24) || 'ord';
+        const storedName = `${safePrefix}_${safeOrder}_${Date.now()}_${Math.random().toString(36).slice(2, 8)}${ext}`;
+        const fullPath = path.join(SOP20932_UPLOAD_DIR, storedName);
+        await fs.promises.writeFile(fullPath, buffer);
+        res.json({
+            success: true,
+            attachment: {
+                fileName: storedName,
+                originalName: path.basename(String(fileName)).slice(0, 120),
+                url: `/api/supervision/sop20932/attachments/${encodeURIComponent(storedName)}`,
+                mimeType: String(mimeType || 'application/octet-stream').slice(0, 80),
+                size: buffer.length,
+                uploadedAt: new Date().toISOString()
+            }
+        });
+    } catch (err) {
+        console.error('Error uploading SOP 20932 attachment:', err);
+        res.status(500).json({ error: 'फ़ाइल अपलोड विफल: ' + err.message });
+    }
+});
+
+app.get('/api/supervision/sop20932/attachments/:filename', async (req, res) => {
+    try {
+        const fname = String(req.params.filename || '');
+        if (!/^[a-zA-Z0-9._-]+$/.test(fname)) {
+            return res.status(400).json({ error: 'Invalid filename' });
+        }
+        const ext = path.extname(fname).toLowerCase();
+        if (!SOP20932_ALLOWED_EXTS.has(ext)) {
+            return res.status(403).json({ error: 'Forbidden file type' });
+        }
+        const fullPath = path.resolve(SOP20932_UPLOAD_DIR, fname);
+        if (!fullPath.startsWith(path.resolve(SOP20932_UPLOAD_DIR) + path.sep)) {
+            return res.status(403).json({ error: 'Forbidden path' });
+        }
+        if (!fs.existsSync(fullPath)) {
+            return res.status(404).json({ error: 'Attachment not found' });
+        }
+        res.sendFile(fullPath);
+    } catch (err) {
+        res.status(500).json({ error: 'Failed to serve attachment: ' + err.message });
     }
 });
 

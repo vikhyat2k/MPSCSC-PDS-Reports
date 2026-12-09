@@ -66,7 +66,11 @@ async function runTests() {
         faqCertified: true,
         status: 'pending_rm_csms',
         rmVerified: false,
-        rmRemark: ''
+        rmRemark: '',
+        qualityDetails: {
+            partA: { warehouseName: 'WLC बैतूल', cropYear: 'RMS 2025-26', dsoName: 'DSO Test', dmName: 'DM Test', mpwlcManagerName: 'BM Test', rmRepName: 'RM Rep Test', allFourSigned: true },
+            partB: { transportMode: 'LRT', qualityOutcome: 'BRL', millerName: 'Test Rice Mill', lotNo: 'LOT-42', upgradationBillAmount: 18500, retestPassed: true }
+        }
     });
     seedState.approvals.push({
         id: customApprovalId,
@@ -86,7 +90,10 @@ async function runTests() {
     });
 
     const savedState = await db.saveSop20932State(seedState);
-    assert(savedState.movementOrders.some(o => o.id === customOrderId), 'Saved movementOrder must persist');
+    const savedMo = savedState.movementOrders.find(o => o.id === customOrderId);
+    assert(savedMo, 'Saved movementOrder must persist');
+    assert(savedMo.qualityDetails && savedMo.qualityDetails.partA.warehouseName === 'WLC बैतूल', 'Circular 423 partA must persist in quality_details_json');
+    assert(savedMo.qualityDetails && savedMo.qualityDetails.partB.qualityOutcome === 'BRL' && savedMo.qualityDetails.partB.upgradationBillAmount === 18500, 'Circular 423 partB must persist in quality_details_json');
     assert(savedState.approvals.some(a => a.id === customApprovalId), 'Saved approval must persist');
 
     // Test RM Approval decision sync back to entity
@@ -115,6 +122,8 @@ async function runTests() {
     assert(serverCode.includes("app.post('/api/supervision/sop20932/state'"), 'POST /api/supervision/sop20932/state missing');
     assert(serverCode.includes("app.post('/api/supervision/sop20932/approvals/:id/decide'"), 'POST /api/supervision/sop20932/approvals/:id/decide missing');
     assert(serverCode.includes("app.post('/api/supervision/sop20932/reset'"), 'POST /api/supervision/sop20932/reset missing');
+    assert(serverCode.includes("app.post('/api/supervision/sop20932/upload'"), 'POST /api/supervision/sop20932/upload missing');
+    assert(serverCode.includes("app.get('/api/supervision/sop20932/attachments/:filename'"), 'GET /api/supervision/sop20932/attachments/:filename missing');
     console.log('✅ 3. Server API routes for /api/supervision/sop20932/* verified');
 
     // 4. Verify UI, CSS, Print Studio, and clean JS wiring
@@ -159,6 +168,8 @@ async function runTests() {
         'Exact HO recipient/copy line missing in sop20932.js'
     );
     assert(sopJs.includes('formatDateDDMMYYYY'), 'DD/MM/YYYY date formatter missing in sop20932.js');
+    assert(sopJs.includes('open-quality-423') && sopJs.includes('sop-form-quality-423'), 'Circular 423 modal & form missing in sop20932.js');
+    assert(sopJs.includes('uploadSopAttachment'), 'Attachment upload helper missing in sop20932.js');
 
     const logic = fs.readFileSync(path.join(__dirname, '../public/supervision_logic.js'), 'utf8');
     assert(logic.includes('window.Sop20932Module'), 'supervision_logic.js must delegate to window.Sop20932Module');

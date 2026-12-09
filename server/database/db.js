@@ -448,9 +448,14 @@ class DatabaseManager {
         status TEXT DEFAULT 'प्रगति पर',
         rm_csms_approved INTEGER DEFAULT 0,
         rm_quality_approved INTEGER DEFAULT 0,
+        quality_details_json TEXT,
         sort_order INTEGER DEFAULT 0
       )
     `);
+    const moCols = await this.all(`PRAGMA table_info(sop20932_movement_orders)`);
+    if (!moCols.some(c => c.name === 'quality_details_json')) {
+      await this.run(`ALTER TABLE sop20932_movement_orders ADD COLUMN quality_details_json TEXT`);
+    }
     await this.run(`
       CREATE TABLE IF NOT EXISTS sop20932_intra_transfers (
         id TEXT PRIMARY KEY,
@@ -2635,7 +2640,7 @@ class DatabaseManager {
    * Default SOP 20932 Workflow Seed Data (Betul 10 Issue Centers + Narmadapuram Division)
    */
   getInitialSop20932SeedData(cycle = 'दिसम्बर 2026 (आवंटन: जन–मार्च 2027)') {
-    return {
+    const seed = {
       cycle,
       selectedDistrict: 'बैतूल',
       dmDemandLetter: { letterNo: 'DM/BTL/PDS/2026/104', date: '2026-12-03', sentToRM: false, rmApproved: false, rmRemark: '' },
@@ -2733,6 +2738,27 @@ class DatabaseManager {
         { id: 'tr-2', district: 'हरदा', orderNo: 'HQ/MOV/2026-27/1120', transporter: 'विंध्याचल लॉजिस्टिक्स', delayDays: 9, dmActionStatus: 'कार्यवाही नहीं की गई', dmPenaltyAmount: 0, dmNote: 'DM स्तर से अभी तक कोई कार्यवाही दर्ज नहीं।', rmReviewStatus: 'RM हस्तक्षेप आवश्यक', rmDirectAction: '' }
       ]
     };
+
+    if (cycle && cycle !== 'दिसम्बर 2026 (आवंटन: जन–मार्च 2027)') {
+      let hash = 0;
+      for (let i = 0; i < cycle.length; i++) {
+        hash = ((hash << 5) - hash) + cycle.charCodeAt(i);
+        hash |= 0;
+      }
+      const pfx = 'c' + Math.abs(hash).toString(36);
+      const scopeId = id => (id && !String(id).startsWith(pfx + '-') ? `${pfx}-${id}` : id);
+      seed.stockCenters.forEach(x => { x.id = scopeId(x.id); });
+      seed.movementOrders.forEach(x => { x.id = scopeId(x.id); });
+      seed.intraDistrictTransfers.forEach(x => { x.id = scopeId(x.id); });
+      seed.extensionRequests.forEach(x => { x.id = scopeId(x.id); });
+      seed.transporterActions.forEach(x => { x.id = scopeId(x.id); });
+      seed.approvals.forEach(a => {
+        a.id = scopeId(a.id);
+        if (a.refId) a.refId = scopeId(a.refId);
+      });
+    }
+
+    return seed;
   }
 
   async getSop20932State(cycle = 'दिसम्बर 2026 (आवंटन: जन–मार्च 2027)') {
@@ -2772,7 +2798,8 @@ class DatabaseManager {
         minDistanceVerified: !!r.min_distance_verified, distanceKm: r.distance_km,
         stackCommitteeVerified: !!r.stack_committee_verified, committeeMembers: r.committee_members || '',
         stackNo: r.stack_no || '', transporter: r.transporter || '', status: r.status || 'प्रगति पर',
-        rmCsmsApproved: !!r.rm_csms_approved, rmQualityApproved: !!r.rm_quality_approved
+        rmCsmsApproved: !!r.rm_csms_approved, rmQualityApproved: !!r.rm_quality_approved,
+        qualityDetails: this._safeJson(r.quality_details_json, null)
       })),
       intraDistrictTransfers: intraRows.map(r => ({
         id: r.id, district: r.district, fromCenter: r.from_center, toCenter: r.to_center,
@@ -2835,9 +2862,9 @@ class DatabaseManager {
       await this.run('DELETE FROM sop20932_movement_orders WHERE cycle = ?', [cycle]);
       for (const [idx, o] of (payload.movementOrders || []).entries()) {
         await this.run(`
-          INSERT INTO sop20932_movement_orders (id, cycle, order_no, issue_date, due_date, from_district, to_district, commodity, ordered_qty, dispatched_qty, received_qty, csms_dispatch_entered, csms_receipt_entered, min_distance_verified, distance_km, stack_committee_verified, committee_members, stack_no, transporter, status, rm_csms_approved, rm_quality_approved, sort_order)
-          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-        `, [o.id, cycle, o.orderNo, o.issueDate || '', o.dueDate || '', o.fromDistrict || '', o.toDistrict || '', o.commodity || '', Number(o.orderedQty) || 0, Number(o.dispatchedQty) || 0, Number(o.receivedQty) || 0, o.csmsDispatchEntered ? 1 : 0, o.csmsReceiptEntered ? 1 : 0, o.minDistanceVerified ? 1 : 0, Number(o.distanceKm) || 0, o.stackCommitteeVerified ? 1 : 0, o.committeeMembers || '', o.stackNo || '', o.transporter || '', o.status || 'प्रगति पर', o.rmCsmsApproved ? 1 : 0, o.rmQualityApproved ? 1 : 0, idx]);
+          INSERT INTO sop20932_movement_orders (id, cycle, order_no, issue_date, due_date, from_district, to_district, commodity, ordered_qty, dispatched_qty, received_qty, csms_dispatch_entered, csms_receipt_entered, min_distance_verified, distance_km, stack_committee_verified, committee_members, stack_no, transporter, status, rm_csms_approved, rm_quality_approved, quality_details_json, sort_order)
+          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        `, [o.id, cycle, o.orderNo, o.issueDate || '', o.dueDate || '', o.fromDistrict || '', o.toDistrict || '', o.commodity || '', Number(o.orderedQty) || 0, Number(o.dispatchedQty) || 0, Number(o.receivedQty) || 0, o.csmsDispatchEntered ? 1 : 0, o.csmsReceiptEntered ? 1 : 0, o.minDistanceVerified ? 1 : 0, Number(o.distanceKm) || 0, o.stackCommitteeVerified ? 1 : 0, o.committeeMembers || '', o.stackNo || '', o.transporter || '', o.status || 'प्रगति पर', o.rmCsmsApproved ? 1 : 0, o.rmQualityApproved ? 1 : 0, o.qualityDetails ? JSON.stringify(o.qualityDetails) : null, idx]);
       }
 
       await this.run('DELETE FROM sop20932_intra_transfers WHERE cycle = ?', [cycle]);

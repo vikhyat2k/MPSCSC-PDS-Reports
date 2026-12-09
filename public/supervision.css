@@ -1022,6 +1022,8 @@
 .sop20932-btn-emerald:hover { background: #047857; }
 .sop20932-btn-rose { background: #e11d48; color: #fff; }
 .sop20932-btn-rose:hover { background: #be123c; }
+.sop20932-btn-slate { background: #334155; color: #f8fafc; border-color: #475569; }
+.sop20932-btn-slate:hover { background: #475569; }
 .sop20932-btn-ghost {
   background: rgba(30, 41, 59, 0.85);
   color: var(--text-main, #e2e8f0);
