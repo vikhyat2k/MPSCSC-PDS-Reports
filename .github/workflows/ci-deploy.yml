@@ -1,0 +1,75 @@
+name: CI Validation & Render Deployment Verification
+
+on:
+  push:
+    branches:
+      - main
+  pull_request:
+    branches:
+      - main
+  workflow_dispatch:
+
+jobs:
+  validate-and-test:
+    name: Build Validation, Integrity & SOP 20932 Tests
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: 'npm'
+
+      - name: Install dependencies (omit Puppeteer browser binary in CI)
+        env:
+          PUPPETEER_SKIP_CHROMIUM_DOWNLOAD: 'true'
+        run: npm ci
+
+      - name: Run pre-deploy validation (syntax, configs, seed DB integrity, routes)
+        run: npm run validate
+
+      - name: Run SOP 20932 DB, API & UI verification suite
+        run: npm run test:sop
+
+  verify-render-deployment:
+    name: Trigger & Verify Render Production Health
+    needs: validate-and-test
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Optionally trigger Render Deploy Hook (if secret configured)
+        env:
+          RENDER_DEPLOY_HOOK_URL: ${{ secrets.RENDER_DEPLOY_HOOK_URL }}
+        run: |
+          if [ -n "$RENDER_DEPLOY_HOOK_URL" ]; then
+            echo "Triggering Render deploy hook..."
+            curl -fsS -X POST "$RENDER_DEPLOY_HOOK_URL"
+          else
+            echo "RENDER_DEPLOY_HOOK_URL secret not set; relying on render.yaml autoDeploy: true."
+          fi
+
+      - name: Wait for Render deployment and verify /api/health
+        run: |
+          HEALTH_URL="https://pds-mpscsc.onrender.com/api/health"
+          echo "Waiting for $HEALTH_URL ..."
+          for i in $(seq 1 24); do
+            STATUS=$(curl -sS -o /tmp/health.json -w "%{http_code}" "$HEALTH_URL" || echo "000")
+            echo "Attempt $i -> HTTP $STATUS"
+            if [ "$STATUS" = "200" ]; then
+              cat /tmp/health.json
+              node -e "
+                const h = JSON.parse(require('fs').readFileSync('/tmp/health.json', 'utf8'));
+                if (h.status !== 'ok' || !h.dbHealthy) process.exit(1);
+                console.log('\nRender live health verified! Reports:', h.counts?.reportsCount, 'SOP Cycles:', h.counts?.sopCyclesCount);
+              " && exit 0
+            fi
+            sleep 15
+          done
+          echo "Render /api/health did not become healthy in time"
+          cat /tmp/health.json || true
+          exit 1

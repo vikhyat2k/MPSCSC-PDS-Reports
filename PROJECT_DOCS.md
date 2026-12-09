@@ -27,7 +27,7 @@ syc<!--
 | Open Low Issues | 0 |
 | Completed Milestones | 29 |
 | Pending Milestones | 0 |
-| Last Code Change | 09 Dec 2026 — Feature: Upgraded SOP Point 6 with Full Circular 423 (06/01/2023) Part A (Sender) & Part B (Receiver) Non-FAQ/BRL/Beyond FSSAI Quality Workflow, 4-Member Committee, Stack Replacement Log & File Upload (`public/sop20932.js`, `server/database/db.js`, `server.js`) |
+| Last Code Change | 10 Dec 2026 — DevOps/Automation: Automated GitHub-to-Render CI/CD (`ci-deploy.yml`), `/api/health` + `render.yaml` `healthCheckPath`, Non-Destructive DB Seed Sync (`sync-seed-db.js` + `db.createBackup`), `ReportAutoPublisher` (`published_manifest.json` + failure alerts), Pre-Deploy Validation (`npm run validate`), and Complete Sync of `pds-seed.db` + `reports/` |
 | Server Status | Production-ready (run START_PORTAL.bat or CREATE_DESKTOP_SHORTCUTS.bat) |
 | CAPTCHA Solver | Active (Jimp + Tesseract, ~60% accuracy) |
 | Supervision Module | Active (`/supervision`, `supervision.html` · Orders 3/1, 3/2, SOP 20932, Common Rice KMS 2025-26 & Official Gmail Tasks) |
@@ -630,6 +630,7 @@ Tracks implementation status of all major features.
 | Sector 9 Lifting & Scraper roType Reconciliation | COMPLETE | YES | Fully reconciled Sector 9 (Chicholi) lifting to 100.0% (2,704.39 / 2,704.39 Qt, remaining 0) across scraper_v2.js, dataProcessor.js, and DB reports (#657 and #658); hardened PDF error handling (ISSUE-078) |
 | Agent Workflow Rules (All Projects) | COMPLETE | YES | Enforced mandatory process rules: brainstorming before new features/changes, systematic-debugging before bug fixes, and verification-before-completion before claiming completion (.agents/AGENTS.md, ~/.gemini/config/AGENTS.md, ~/.gemini/config/GEMINI.md, ~/.agents/AGENTS.md) |
 | PDS Lifting & Distribution Supervision SOP (Order 20932 / 07.12.2026) — Full DM → RM Workflow | COMPLETE | YES | Upgraded `view-pds-sop` into full interactive DM (Betul 10 issue centers) → RM (Narmadapuram division) workflow (`public/sop20932.js`) with 7 inner tabs, 7 normalized SQLite tables (`sop20932_*` incl. `quality_details_json`), Circular 423 (06/01/2023) Part A & Part B quality/Non-FAQ/BRL/Beyond FSSAI tracking with PDF/image uploads, `/api/supervision/sop20932/*` REST API + `localStorage` fallback, live RM Approve/Return/Special Action sync, and 6 white-paper A4 portrait printable reports (`#official-print-root`) |
+| Automated GitHub-to-Render CI/CD, Auto-Publish & DB Safeguards | COMPLETE | YES | Added `ReportAutoPublisher` (`server/services/reportAutoPublisher.js`) auto-publishing `reports/published_manifest.json` on DB/SOP mutations with `logs/automation.log` + optional webhook/email failure alerts; `/api/health` & `/healthz` probes (`render.yaml` `healthCheckPath`); `db.createBackup()` & `scripts/sync-seed-db.js` (scrubbed `pds-seed.db` with non-destructive startup seed); `scripts/predeploy-check.js`; `.github/workflows/ci-deploy.yml`; and tracked `reports/` artifacts |
 
 ---
 
@@ -830,6 +831,7 @@ Tracks what has been tested and confirmed working.
 | Sector 9 Lifting Reconciled on Scraper, Data Processor & Report #658 | End-to-End Scraper, Data Processor, Live DB & HTTP Verification | VERIFIED | 24 Nov 2026 | Verified SCM scraper roType filtering on lifting adjustments, dataProcessor sector allocation & dispatch strict derivation from shop dispatches, Report #658 DB reconciliation (Alloc: 2,704.39 Qt, Disp: 2,704.39 Qt, Lift %: 100.0%, Remaining: 0), Excel & PDF regenerations, and client/server PDF error reporting without generic "Unknown error" (ISSUE-078) |
 | Global & Workspace Agent Workflow Rules Enforced | Process & Rules Configuration Verification | VERIFIED | 25 Nov 2026 | Verified rule files written to global config paths (~/.gemini/config/AGENTS.md, ~/.gemini/config/GEMINI.md, ~/.agents/AGENTS.md) and workspace project (.agents/AGENTS.md), strictly enforcing brainstorming, systematic-debugging, and verification-before-completion across all projects |
 | PDS Lifting & Distribution Supervision SOP (Order 20932 / 07.12.2026) — Full DM → RM Workflow + Circular 423 Point 6 | Automated DB, API, UI & Live HTTP Verification | VERIFIED | 09 Dec 2026 | `node -c` syntax checks, `tests/test-pds-sop-20932.js` (7 `sop20932_*` tables incl. `quality_details_json`, cycle-scoped seed IDs, 10 Betul issue centers, RM decision sync, 6 API routes incl. upload/attachments, 7 tabs, 6 A4 print reports, Circular 423 Part A & Part B), and live HTTP `GET state`, `POST upload`, `GET attachments` (`200 OK`) all verified passing |
+| Automated Deployment, Pre-Deploy Validation, Seed Sync & Auto-Publish Pipeline | Script, SQLite Integrity, CI & Live HTTP Verification | VERIFIED | 10 Dec 2026 | `npm run sync:seed` (created backup `pds-reports-pre-seed-sync-*.db`, checkpointed WAL, scrubbed `credentials`/`official_email_accounts`, `VACUUM` + `PRAGMA integrity_check` OK with 90 reports / 14 tasks / 1 SOP cycle), `npm run validate` (52 active JS files + 4 JSON configs + DB integrity), `npm run test:sop`, and live HTTP `/api/health` (`200 OK`), `/healthz` (`200`), `/api/automation/publish-now` (`200`, 458 artifacts, 5 schemes), `/api/automation/status` (`200`) all verified |
 
 ---
 
@@ -918,6 +920,16 @@ Tracks what has been tested and confirmed working.
 ---
 
 ## 20. CHANGE LOG (DATEWISE)
+
+### 2026-12-10 | Feature/DevOps: Automated GitHub-to-Render Synchronization, Health Checks, Non-Destructive Seed Sync & Auto-Publish Pipeline
+
+Files: `server/database/db.js`, `server/services/reportAutoPublisher.js`, `server.js`, `scripts/sync-seed-db.js`, `scripts/predeploy-check.js`, `.github/workflows/ci-deploy.yml`, `render.yaml`, `package.json`, `.gitignore`, `database/pds-seed.db`, `reports/*`, `PROJECT_DOCS.md`
+Type: Infrastructure / CI-CD Automation, Data Sync & Monitoring
+
+- WHAT WAS CHANGED:
+  - **Non-Destructive DB Seed & Backup Safeguard**: Updated `DatabaseManager` in `server/database/db.js` to seed from `pds-seed.db` only when `pds-reports.db` is missing/empty or `FORCE_SEED=true` (backing up prior DB first; removing risky `mtimeMs` overwrites). Added `db.createBackup(label)` (WAL checkpoint + retention of latest 10 backups in `database/backups/`). Created `scripts/sync-seed-db.js` (`npm run sync:seed`) to checkpoint WAL, scrub secrets (`credentials`, `official_email_accounts`), `VACUUM`, verify `PRAGMA integrity_check`, and sync `database/pds-seed.db` (`90` reports, `14` tasks, `sop20932_*` tables).
+  - **Automatic Report Publisher & Failure Notifications**: Added `server/services/reportAutoPublisher.js` (`ReportAutoPublisher`) hooked to `db.saveReport`, SOP 20932 mutations, server startup, and `POST /api/reports/:id/publish` / `POST /api/automation/publish-now` to maintain `reports/published_manifest.json` and log structured events/alerts to `logs/automation.log` (+ optional `FAILURE_WEBHOOK_URL` / SMTP alerts).
+  - **Health Checks, CI/CD & Full Reports Sync**: Added public `GET /api/health` & `GET /healthz` endpoints in `server.js`, wired `healthCheckPath: /api/health` in `render.yaml`, added `scripts/predeploy-check.js` (`npm run validate`), created `.github/workflows/ci-deploy.yml`, and un-ignored `reports/` in `.gitignore` so all generated PDF/Excel artifacts (`458` files + `published_manifest.json`) are versioned and deployed cleanly.
 
 ### 2026-12-09 | Bug Fix: Unclosed `#panelGmailGemini` Div Trapping `#modalSop20932` (and Other Modals) Inside `#modalGmailStatus`
 

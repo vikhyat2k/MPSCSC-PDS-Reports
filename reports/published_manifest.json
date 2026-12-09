@@ -1,0 +1,100 @@
+{
+  "publishedAt": "2026-12-09T18:34:55.147Z",
+  "reason": "manual_api",
+  "durationMs": 44,
+  "database": {
+    "healthy": true,
+    "totalReports": 90,
+    "supervisionTasks": 14,
+    "sop20932Cycles": 1,
+    "sop20932Approvals": {
+      "total": 5,
+      "approved": 0
+    }
+  },
+  "reportsArtifactsCount": 458,
+  "latestByScheme": {
+    "nfsa": {
+      "id": 658,
+      "month": 12,
+      "year": 2026,
+      "fromDate": null,
+      "toDate": null,
+      "filename": "NFSA_Report_December_2026_d4d86d11.xlsx",
+      "excelExists": true,
+      "pdfExists": false,
+      "totalAllotted": 64629.82,
+      "totalDispatched": 48582,
+      "totalReceived": 42378.23,
+      "dispatchPercentage": 75.17,
+      "generatedAt": "2026-12-09T05:07:17.135Z"
+    },
+    "nfsa_daterange": {
+      "id": 654,
+      "month": 11,
+      "year": 2026,
+      "fromDate": "24/11/2026",
+      "toDate": "24/11/2026",
+      "filename": "NFSA DateRange_Report_November_2026_d407d473.xlsx",
+      "excelExists": false,
+      "pdfExists": false,
+      "totalAllotted": 0,
+      "totalDispatched": 1698.08,
+      "totalReceived": 0,
+      "dispatchPercentage": 0,
+      "generatedAt": "2026-11-24T14:24:27.640Z"
+    },
+    "mdm": {
+      "id": 619,
+      "month": 11,
+      "year": 2026,
+      "fromDate": null,
+      "toDate": null,
+      "filename": "MDM_Report_November_2026_6a945f6a.xlsx",
+      "excelExists": false,
+      "pdfExists": false,
+      "totalAllotted": 4097.75,
+      "totalDispatched": 0,
+      "totalReceived": 0,
+      "dispatchPercentage": 0,
+      "generatedAt": "2026-11-02T05:28:29.019Z"
+    },
+    "icds": {
+      "id": 622,
+      "month": 11,
+      "year": 2026,
+      "fromDate": null,
+      "toDate": null,
+      "filename": "ICDS_Report_November_2026_8ede445b.xlsx",
+      "excelExists": false,
+      "pdfExists": false,
+      "totalAllotted": 2771.35,
+      "totalDispatched": 566.98,
+      "totalReceived": 681.92,
+      "dispatchPercentage": 20.46,
+      "generatedAt": "2026-11-02T05:31:30.826Z"
+    },
+    "welfare": {
+      "id": 650,
+      "month": 11,
+      "year": 2026,
+      "fromDate": null,
+      "toDate": null,
+      "filename": "Welfare_Report_November_2026_f9fb9da0.xlsx",
+      "excelExists": false,
+      "pdfExists": false,
+      "totalAllotted": 1751.25,
+      "totalDispatched": 1595.7,
+      "totalReceived": 1140,
+      "dispatchPercentage": 91.12,
+      "generatedAt": "2026-11-21T04:14:53.702Z"
+    }
+  },
+  "sop20932ActiveCycles": [
+    {
+      "cycle": "दिसम्बर 2026 (आवंटन: जन–मार्च 2027)",
+      "selected_district": "बैतूल",
+      "updated_at": "2026-12-09 18:06:48"
+    }
+  ]
+}

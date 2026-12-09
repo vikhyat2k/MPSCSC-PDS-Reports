@@ -20,24 +20,21 @@ class DatabaseManager {
     const dbPath = path.join(dbDir, 'pds-reports.db');
     const seedPath = path.join(dbDir, 'pds-seed.db');
 
-    // Auto-seed database on fresh cloud instances or if pds-seed.db is newer
+    // Auto-seed database ONLY when missing/empty or when FORCE_SEED=true (never overwrite existing live data via mtimeMs)
     if (fs.existsSync(seedPath)) {
       const isDbMissingOrEmpty = !fs.existsSync(dbPath) || fs.statSync(dbPath).size === 0;
-      let shouldSeed = isDbMissingOrEmpty;
-      if (!shouldSeed && fs.existsSync(dbPath)) {
-        try {
-          const seedStat = fs.statSync(seedPath);
-          const dbStat = fs.statSync(dbPath);
-          if (seedStat.mtimeMs > dbStat.mtimeMs || process.env.FORCE_SEED === 'true') {
-            shouldSeed = true;
-          }
-        } catch (e) {}
-      }
+      const forceSeed = process.env.FORCE_SEED === 'true';
 
-      if (shouldSeed) {
+      if (isDbMissingOrEmpty || forceSeed) {
         try {
+          if (forceSeed && !isDbMissingOrEmpty) {
+            const backupDir = path.join(dbDir, 'backups');
+            if (!fs.existsSync(backupDir)) fs.mkdirSync(backupDir, { recursive: true });
+            const stamp = new Date().toISOString().replace(/[:.]/g, '-');
+            fs.copyFileSync(dbPath, path.join(backupDir, `pds-reports-pre-force-seed-${stamp}.db`));
+          }
           fs.copyFileSync(seedPath, dbPath);
-          console.log('🌱 [Database] Auto-seeded/updated database from pds-seed.db');
+          console.log('🌱 [Database] Seeded database from pds-seed.db');
         } catch (seedErr) {
           console.warn('⚠️ [Database] Failed to auto-seed database:', seedErr.message);
         }
@@ -2981,6 +2978,38 @@ class DatabaseManager {
   async resetSop20932State(cycle = 'दिसम्बर 2026 (आवंटन: जन–मार्च 2027)') {
     const seed = this.getInitialSop20932SeedData(cycle);
     return await this.saveSop20932State(seed);
+  }
+
+  /**
+   * Create a consistent SQLite backup in database/backups/ (retaining latest 10 backups).
+   */
+  async createBackup(label = 'auto') {
+    const dbDir = path.join(__dirname, '../../database');
+    const dbPath = path.join(dbDir, 'pds-reports.db');
+    const backupDir = path.join(dbDir, 'backups');
+    if (!fs.existsSync(backupDir)) {
+      fs.mkdirSync(backupDir, { recursive: true });
+    }
+    try {
+      await this.run('PRAGMA wal_checkpoint(TRUNCATE);');
+    } catch (_) {}
+    const safeLabel = String(label || 'auto').replace(/[^a-z0-9_-]/gi, '').slice(0, 32) || 'auto';
+    const stamp = new Date().toISOString().replace(/[:.]/g, '-');
+    const destPath = path.join(backupDir, `pds-reports-${safeLabel}-${stamp}.db`);
+    await fs.promises.copyFile(dbPath, destPath);
+
+    try {
+      const files = (await fs.promises.readdir(backupDir))
+        .filter(f => f.startsWith('pds-reports-') && f.endsWith('.db'))
+        .sort()
+        .reverse();
+      for (const old of files.slice(10)) {
+        await fs.promises.unlink(path.join(backupDir, old)).catch(() => {});
+      }
+    } catch (_) {}
+
+    const stat = await fs.promises.stat(destPath);
+    return { path: destPath, filename: path.basename(destPath), size: stat.size };
   }
 
   /**

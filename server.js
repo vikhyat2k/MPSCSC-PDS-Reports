@@ -50,6 +50,7 @@ const AnalyticsService = require('./server/services/analytics');
 const reportValidator = require('./server/services/reportValidator');
 const BalancesReportGenerator = require('./server/services/balancesReportGenerator');
 const gmailService = require('./server/services/gmail');
+const ReportAutoPublisher = require('./server/services/reportAutoPublisher');
 
 // Date Range Specific Models
 const NFSADaterangeScraper = require('./server/automation/nfsa_daterange_scraper');
@@ -442,6 +443,7 @@ app.get('/logo.png', (req, res) => {
 
 // Initialize services
 const db = new DatabaseManager();
+const reportAutoPublisher = new ReportAutoPublisher(db);
 
 // Create Initial User (dmbetul)
 
@@ -573,6 +575,49 @@ function recordSlidingAttempt(map, key) {
     arr.push(now);
     map.set(key, arr);
 }
+
+// Public Health Check Endpoints (accessible to Render / CI probes even if REQUIRE_LOGIN=true)
+async function handleHealthCheck(req, res) {
+    try {
+        const health = await db.checkHealth();
+        if (!health || !health.healthy) {
+            return res.status(503).json({
+                status: 'degraded',
+                dbHealthy: false,
+                version: SERVER_VERSION,
+                timestamp: new Date().toISOString()
+            });
+        }
+        const counts = await db.get(`
+            SELECT
+                (SELECT COUNT(*) FROM reports) AS reportsCount,
+                (SELECT COUNT(*) FROM supervision_tasks) AS tasksCount,
+                (SELECT COUNT(*) FROM sop20932_state) AS sopCyclesCount
+        `);
+        const pubStatus = reportAutoPublisher.getStatus();
+        res.setHeader('Cache-Control', 'no-store');
+        res.json({
+            status: 'ok',
+            dbHealthy: true,
+            version: SERVER_VERSION,
+            environment: process.env.NODE_ENV || 'development',
+            uptimeSeconds: Math.floor(process.uptime()),
+            memoryMb: Math.round(process.memoryUsage().rss / (1024 * 1024)),
+            counts: counts || {},
+            lastPublishedAt: pubStatus.manifest ? pubStatus.manifest.publishedAt : null,
+            timestamp: new Date().toISOString()
+        });
+    } catch (err) {
+        res.status(503).json({
+            status: 'error',
+            dbHealthy: false,
+            error: err.message,
+            timestamp: new Date().toISOString()
+        });
+    }
+}
+app.get('/api/health', handleHealthCheck);
+app.get('/healthz', handleHealthCheck);
 
 // Apply authentication and CSRF middlewares
 app.use(requireAuth);
@@ -4888,6 +4933,7 @@ app.post('/api/supervision/sop20932/state', async (req, res) => {
             return res.status(400).json({ error: 'Valid SOP 20932 state payload is required' });
         }
         const state = await db.saveSop20932State(req.body);
+        reportAutoPublisher.schedulePublish('sop20932_state_saved');
         res.json({ success: true, state });
     } catch (err) {
         console.error('Error saving SOP 20932 state:', err);
@@ -4908,6 +4954,7 @@ app.post('/api/supervision/sop20932/approvals/:id/decide', async (req, res) => {
             remark || '',
             orderNo || ''
         );
+        reportAutoPublisher.schedulePublish('sop20932_approval_decision');
         res.json({ success: true, state });
     } catch (err) {
         console.error('Error applying RM decision on SOP 20932:', err);
@@ -4919,6 +4966,7 @@ app.post('/api/supervision/sop20932/reset', async (req, res) => {
     try {
         const cycle = String((req.body && req.body.cycle) || 'दिसम्बर 2026 (आवंटन: जन–मार्च 2027)').trim();
         const state = await db.resetSop20932State(cycle);
+        reportAutoPublisher.schedulePublish('sop20932_reset');
         res.json({ success: true, state });
     } catch (err) {
         console.error('Error resetting SOP 20932 state:', err);
@@ -4987,6 +5035,63 @@ app.get('/api/supervision/sop20932/attachments/:filename', async (req, res) => {
         res.sendFile(fullPath);
     } catch (err) {
         res.status(500).json({ error: 'Failed to serve attachment: ' + err.message });
+    }
+});
+
+// Automated Report Publishing & Backup Safeguard Endpoints
+app.get('/api/automation/status', (req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    res.json({
+        success: true,
+        ...reportAutoPublisher.getStatus(),
+        autoScheduleEnabled: process.env.AUTO_SCHEDULE_ENABLED === 'true',
+        autoGitSyncEnabled: process.env.ENABLE_AUTO_GIT_SYNC === 'true'
+    });
+});
+
+app.post('/api/automation/publish-now', async (req, res) => {
+    try {
+        const createBackup = !!(req.body && req.body.createBackup);
+        const manifest = await reportAutoPublisher.publishNow('manual_api', { createBackup });
+        res.json({ success: true, manifest });
+    } catch (err) {
+        res.status(500).json({ error: 'Failed to publish report manifest: ' + err.message });
+    }
+});
+
+app.post('/api/reports/:id/publish', async (req, res) => {
+    try {
+        const report = await db.getReport(req.params.id);
+        if (!report) {
+            return res.status(404).json({ error: 'Report not found' });
+        }
+        const rawData = JSON.parse(report.raw_data || '[]');
+        const scheme = report.scheme || 'nfsa';
+        let pdfFile;
+        if (scheme === 'mdm') {
+            pdfFile = await mdmPdfGenerator.generateReport(mdmDataProcessor.processData(rawData), report.month, report.year);
+        } else if (scheme === 'icds') {
+            pdfFile = await icdsPdfGenerator.generateReport(icdsDataProcessor.processData(rawData), report.month, report.year);
+        } else if (scheme === 'welfare') {
+            pdfFile = await welfarePdfGenerator.generateReport(welfareDataProcessor.processData(rawData), report.month, report.year);
+        } else if (scheme === 'nfsa_daterange') {
+            const { fromD, toD } = extractDateRangeDates(report, rawData);
+            const processed = nfsaDaterangeDataProcessor.processData(rawData.rawData || rawData, rawData.summaryTotals || null, rawData.allotmentMapping || null);
+            pdfFile = await nfsaDaterangePdfGenerator.generateReport(processed, fromD, toD, report.month, report.year);
+        } else {
+            pdfFile = await pdfGenerator.generateReport(dataProcessor.processData(rawData), report.month, report.year);
+        }
+        const manifest = await reportAutoPublisher.publishNow(`report_publish_${scheme}_${report.id}`);
+        res.json({
+            success: true,
+            reportId: report.id,
+            filename: pdfFile ? pdfFile.filename : null,
+            pdfUrl: pdfFile && pdfFile.filename ? `/reports/${encodeURIComponent(pdfFile.filename)}` : null,
+            manifest
+        });
+    } catch (err) {
+        await reportAutoPublisher.notifyFailure('Single Report Publish Failed', err.message, { reportId: req.params.id });
+        res.status(500).json({ error: 'Failed to publish report: ' + err.message });
     }
 });
 
@@ -5664,6 +5769,18 @@ app.use((err, req, res, next) => {
     try {
         console.log('🏁 Initializing Database...');
         await db.init();
+
+        // Hook report persistence so every newly saved/updated report refreshes published_manifest.json automatically
+        const origSaveReport = db.saveReport.bind(db);
+        db.saveReport = async (...args) => {
+            const reportId = await origSaveReport(...args);
+            reportAutoPublisher.schedulePublish('report_saved');
+            return reportId;
+        };
+
+        await reportAutoPublisher.publishNow('server_startup').catch(err => {
+            console.warn('⚠️ Startup auto-publish warning:', err.message);
+        });
 
         if (process.env.ADMIN_BOOTSTRAP === 'true') {
             try {

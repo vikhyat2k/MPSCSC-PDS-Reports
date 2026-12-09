@@ -6,10 +6,13 @@ node_modules/
 *.key
 sessions/
 logs/
-reports/
+# Generated reports are tracked per deployment config (keep temp/backup files ignored)
+reports/*.tmp
+uploads/sop20932/*.tmp
 storage/
 tmp/
 scratch/
+database/backups/
 database/pds-reports.db*
 database/pds-seed.db-*
 *.db
