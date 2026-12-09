@@ -13,7 +13,7 @@ syc<!--
 > **System:** PDS Lifting Intelligence Portal
 > **Stack:** Node.js · Express · Puppeteer · SQLite · Vanilla HTML/CSS/JS
 > **Document Status:** LIVE — auto-updated on every project change
-> **Last Sync:** 09 December 2026, 10:42 IST
+> **Last Sync:** 09 December 2026, 20:58 IST
 
 ---
 
@@ -27,7 +27,7 @@ syc<!--
 | Open Low Issues | 0 |
 | Completed Milestones | 29 |
 | Pending Milestones | 0 |
-| Last Code Change | 09 Dec 2026 — Bug Fix (Docker/Render): Fixed `Dockerfile` `useradd: UID 1000 is not unique` error on `node:22-bookworm-slim` by renaming built-in UID 1000 `node` user/group to `user` |
+| Last Code Change | 09 Dec 2026 — Config/Auth Change: Removed portal login password prompt across localhost and Render by auto-attaching default admin session (`REQUIRE_LOGIN=true` opt-in available) |
 | Server Status | Production-ready (run START_PORTAL.bat or CREATE_DESKTOP_SHORTCUTS.bat) |
 | CAPTCHA Solver | Active (Jimp + Tesseract, ~60% accuracy) |
 | Supervision Module | Active (`/supervision`, `supervision.html` · Orders 3/1, 3/2, SOP 20932, Common Rice KMS 2025-26 & Official Gmail Tasks) |
@@ -918,6 +918,17 @@ Tracks what has been tested and confirmed working.
 ---
 
 ## 20. CHANGE LOG (DATEWISE)
+
+### 2026-12-09 | Behavior Change: Removed Portal Login Password Prompt (Everywhere)
+
+Files: `server.js`, `PROJECT_DOCS.md`
+Type: Behavior Change / Auth Middleware
+
+- WHAT WAS CHANGED:
+  - Added `REQUIRE_LOGIN = process.env.REQUIRE_LOGIN === 'true'` in `server.js` (defaulting to `false`, so login is disabled everywhere unless explicitly opted in).
+  - Added auto-session middleware attaching default `admin` session (`id: 1, username: 'dmbetul', role: 'admin'`) and CSRF token so `requireAdmin`, `verifyCsrf`, `/reports`, `/supervision.html`, and all `/api/*` endpoints work seamlessly without a password prompt.
+  - Updated `requirePageAuth` to redirect `/login.html` directly to `/index.html` when `REQUIRE_LOGIN` is off, and bypassed `requireAuth` / `requireReportAuth` blocks.
+  - Verified live HTTP responses (no cookies): `/index.html` -> `200`, `/supervision.html` -> `200`, `/login.html` -> `302 /index.html`, `/api/auth/status` -> `200 { authenticated: true }`, `/api/supervision/pds-sop` -> `200`.
 
 ### 2026-12-09 | Bug Fix: Fixed `Dockerfile` UID 1000 Conflict (`useradd: UID 1000 is not unique`) on Render
 
