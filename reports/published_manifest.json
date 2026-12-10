@@ -1,10 +1,10 @@
 {
-  "publishedAt": "2026-12-10T05:56:17.791Z",
-  "reason": "server_startup",
-  "durationMs": 135,
+  "publishedAt": "2026-12-10T06:30:18.995Z",
+  "reason": "cloud_sync_report_saved",
+  "durationMs": 48,
   "database": {
     "healthy": true,
-    "totalReports": 90,
+    "totalReports": 91,
     "supervisionTasks": 14,
     "sop20932Cycles": 1,
     "sop20932Approvals": {
@@ -12,22 +12,22 @@
       "approved": 0
     }
   },
-  "reportsArtifactsCount": 459,
+  "reportsArtifactsCount": 460,
   "latestByScheme": {
     "nfsa": {
-      "id": 658,
+      "id": 659,
       "month": 12,
       "year": 2026,
       "fromDate": null,
       "toDate": null,
-      "filename": "NFSA_Report_December_2026_d4d86d11.xlsx",
+      "filename": "NFSA_Report_December_2026_6b0ba2e3.xlsx",
       "excelExists": true,
       "pdfExists": false,
       "totalAllotted": 64629.82,
-      "totalDispatched": 48582,
-      "totalReceived": 42378.23,
-      "dispatchPercentage": 75.17,
-      "generatedAt": "2026-12-09T05:07:17.135Z"
+      "totalDispatched": 50994.85,
+      "totalReceived": 46203.05,
+      "dispatchPercentage": 78.9,
+      "generatedAt": "2026-12-10T06:30:10.861Z"
     },
     "nfsa_daterange": {
       "id": 654,
