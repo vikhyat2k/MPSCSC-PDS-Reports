@@ -139,9 +139,7 @@
                 meetingDate: '2026-12-28',
                 venue: 'क्षेत्रीय कार्यालय सभागार, नर्मदापुरम (एवं VC)',
                 dmSubmissions: {
-                    'बैतूल': { dispatched: 210, received: 730, inTransit: 250, note: 'दिसम्बर माह के CSMS मिलान आंकड़े सत्यापित।', submitted: false, rmApproved: false, rmRemark: '' },
-                    'नर्मदापुरम': { dispatched: 480, received: 390, inTransit: 60, note: 'पुष्टि प्रेषित।', submitted: true, rmApproved: true, rmRemark: 'सत्यापित' },
-                    'हरदा': { dispatched: 0, received: 180, inTransit: 30, note: 'प्रतीक्षित', submitted: false, rmApproved: false, rmRemark: '' }
+                    'बैतूल': { dispatched: 210, received: 730, inTransit: 250, note: 'दिसम्बर माह के CSMS मिलान आंकड़े सत्यापित।', submitted: false, rmApproved: false, rmRemark: '' }
                 },
                 minutesText: 'संभागान्तर्गत जिलों में 3 माह अग्रिम उपलब्धता, CSMS प्रविष्टि शत-प्रतिशत पूर्ण करने एवं विलंबित परिवहनकर्ताओं पर अनुबंध अनुसार शास्ति अधिरोपित करने के निर्देश दिए गए।',
                 sentToHQ: false,
@@ -154,14 +152,25 @@
 
     let state = loadLocalState();
 
+    function normalizeBetulOnlyState(obj) {
+        const base = getFallbackInitialState();
+        const merged = { ...base, ...obj, selectedDistrict: 'बैतूल', printConfig: { ...base.printConfig, ...((obj && obj.printConfig) || {}) } };
+        merged.stockCenters = (merged.stockCenters || []).filter(c => c.district === 'बैतूल');
+        merged.intraDistrictTransfers = (merged.intraDistrictTransfers || []).filter(t => t.district === 'बैतूल');
+        merged.transporterActions = (merged.transporterActions || []).filter(t => t.district === 'बैतूल');
+        if (merged.monthlyReview && merged.monthlyReview.dmSubmissions) {
+            merged.monthlyReview.dmSubmissions = { 'बैतूल': merged.monthlyReview.dmSubmissions['बैतूल'] || base.monthlyReview.dmSubmissions['बैतूल'] };
+        }
+        return merged;
+    }
+
     function loadLocalState() {
         try {
             const raw = localStorage.getItem(STORAGE_KEY);
             if (raw) {
                 const parsed = JSON.parse(raw);
                 if (parsed && parsed.approvals && parsed.stockCenters) {
-                    const base = getFallbackInitialState();
-                    return { ...base, ...parsed, printConfig: { ...base.printConfig, ...(parsed.printConfig || {}) } };
+                    return normalizeBetulOnlyState(parsed);
                 }
             }
         } catch (_) {}
@@ -183,14 +192,13 @@
                 const uiRole = state.role;
                 const uiTab = state.activeTab;
                 const uiFilter = state.inboxFilter;
-                state = {
-                    ...getFallbackInitialState(),
+                state = normalizeBetulOnlyState({
                     ...data.state,
                     role: uiRole,
                     activeTab: uiTab,
                     inboxFilter: uiFilter,
                     syncStatus: 'online'
-                };
+                });
                 saveLocalState();
             }
         } catch (err) {
@@ -478,9 +486,7 @@
                     </div>
                     <div style="display:flex; flex-wrap:wrap; align-items:center; gap:8px;">
                         <select id="sop-select-district" class="sop20932-input">
-                            <option value="बैतूल" ${state.selectedDistrict === 'बैतूल' ? 'selected' : ''}>जिला: बैतूल (DM बैतूल)</option>
-                            <option value="नर्मदापुरम" ${state.selectedDistrict === 'नर्मदापुरम' ? 'selected' : ''}>जिला: नर्मदापुरम</option>
-                            <option value="हरदा" ${state.selectedDistrict === 'हरदा' ? 'selected' : ''}>जिला: हरदा</option>
+                            <option value="बैतूल" selected>जिला: बैतूल (DM बैतूल)</option>
                         </select>
                         <select id="sop-select-cycle" class="sop20932-input">
                             <option value="दिसम्बर 2026 (आवंटन: जन–मार्च 2027)" ${state.cycle === 'दिसम्बर 2026 (आवंटन: जन–मार्च 2027)' ? 'selected' : ''}>दिसम्बर 2026 (जन–मार्च 27)</option>
@@ -1208,7 +1214,7 @@
                 <ol style="margin:4px 0 0 18px;padding:0;line-height:1.5;">
                     ${cfg.recipient === 'RM'
                         ? `<li>महाप्रबंधक (वितरण), म.प्र. स्टेट सिविल सप्लाईज कॉर्पोरेशन लि., मुख्यालय भोपाल।</li><li>समस्त प्रदायकेन्द्र प्रभारी, जिला ${esc(dist)}।</li>`
-                        : '<li>महाप्रबंधक (वितरण), म.प्र. स्टेट सिविल सप्लाईज कॉर्पोरेशन लि., मुख्यालय भोपाल।</li><li>तकनीकी निर्देशक, एनआईसी भोपाल (CSMS पोर्टल अद्यतन हेतु)।</li><li>समस्त जिला प्रबंधक, नर्मदापुरम संभाग (बैतूल, नर्मदापुरम, हरदा)।</li>'}
+                        : '<li>महाप्रबंधक (वितरण), म.प्र. स्टेट सिविल सप्लाईज कॉर्पोरेशन लि., मुख्यालय भोपाल।</li><li>तकनीकी निर्देशक, एनआईसी भोपाल (CSMS पोर्टल अद्यतन हेतु)।</li><li>जिला प्रबंधक, जिला कार्यालय बैतूल।</li>'}
                 </ol>
             </div>
         ` : '';

@@ -36,6 +36,7 @@ async function runTests() {
 
     const betulCenters = (seedState.stockCenters || []).filter(c => c.district === 'बैतूल');
     assert.strictEqual(betulCenters.length, 10, `Betul must have 10 issue centers in seed data, got ${betulCenters.length}`);
+    assert.strictEqual(seedState.stockCenters.length, 10, 'Seed must show only Betul issue centers (no Narmadapuram or Harda)');
     assert((seedState.approvals || []).length > 0, 'Seed data must include approvals');
     assert((seedState.movementOrders || []).length > 0, 'Seed data must include movementOrders');
     assert((seedState.intraDistrictTransfers || []).length > 0, 'Seed data must include intraDistrictTransfers');
@@ -170,6 +171,8 @@ async function runTests() {
     assert(sopJs.includes('formatDateDDMMYYYY'), 'DD/MM/YYYY date formatter missing in sop20932.js');
     assert(sopJs.includes('open-quality-423') && sopJs.includes('sop-form-quality-423'), 'Circular 423 modal & form missing in sop20932.js');
     assert(sopJs.includes('uploadSopAttachment'), 'Attachment upload helper missing in sop20932.js');
+    assert(!sopJs.includes('<option value="नर्मदापुरम"'), 'Narmadapuram district option must be removed from dropdown');
+    assert(!sopJs.includes('<option value="हरदा"'), 'Harda district option must be removed from dropdown');
 
     const logic = fs.readFileSync(path.join(__dirname, '../public/supervision_logic.js'), 'utf8');
     assert(logic.includes('window.Sop20932Module'), 'supervision_logic.js must delegate to window.Sop20932Module');

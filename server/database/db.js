@@ -2702,9 +2702,7 @@ class DatabaseManager {
         { id: 'ic-7', district: 'बैतूल', center: 'प्रदायकेन्द्र चिचोली', commodity: 'गेहूँ', alloc3m: 1450, csmsStock: 1450, physicalStock: 1450, wlcStatus: 'मिलान पूर्ण', demandSubmittedByDM: false, rmApproved: false, rmRemark: '' },
         { id: 'ic-8', district: 'बैतूल', center: 'प्रदायकेन्द्र आठनेर', commodity: 'चावल', alloc3m: 1380, csmsStock: 1210, physicalStock: 1210, wlcStatus: 'मिलान पूर्ण', demandSubmittedByDM: false, rmApproved: false, rmRemark: '' },
         { id: 'ic-9', district: 'बैतूल', center: 'प्रदायकेन्द्र प्रभात पट्टन', commodity: 'गेहूँ', alloc3m: 1540, csmsStock: 1320, physicalStock: 1320, wlcStatus: 'मिलान पूर्ण', demandSubmittedByDM: false, rmApproved: false, rmRemark: '' },
-        { id: 'ic-10', district: 'बैतूल', center: 'प्रदायकेन्द्र भीमपुर', commodity: 'चावल', alloc3m: 1680, csmsStock: 1410, physicalStock: 1410, wlcStatus: 'मिलान पूर्ण', demandSubmittedByDM: false, rmApproved: false, rmRemark: '' },
-        { id: 'ic-11', district: 'नर्मदापुरम', center: 'प्रदायकेन्द्र इटारसी', commodity: 'गेहूँ', alloc3m: 5100, csmsStock: 4700, physicalStock: 4700, wlcStatus: 'मिलान पूर्ण', demandSubmittedByDM: true, rmApproved: true, rmRemark: 'सत्यापित' },
-        { id: 'ic-12', district: 'हरदा', center: 'प्रदायकेन्द्र हरदा (टिमरनी)', commodity: 'चावल', alloc3m: 2400, csmsStock: 1920, physicalStock: 1875, wlcStatus: 'RM अनुमोदन लंबित', demandSubmittedByDM: true, rmApproved: false, rmRemark: '' }
+        { id: 'ic-10', district: 'बैतूल', center: 'प्रदायकेन्द्र भीमपुर', commodity: 'चावल', alloc3m: 1680, csmsStock: 1410, physicalStock: 1410, wlcStatus: 'मिलान पूर्ण', demandSubmittedByDM: false, rmApproved: false, rmRemark: '' }
       ],
       movementOrders: [
         { id: 'mo-1', orderNo: 'HQ/MOV/2026-27/1142', issueDate: '2026-12-07', dueDate: '2026-12-22', fromDistrict: 'नर्मदापुरम', toDistrict: 'बैतूल', commodity: 'गेहूँ', orderedQty: 620, dispatchedQty: 480, receivedQty: 420, csmsDispatchEntered: true, csmsReceiptEntered: false, minDistanceVerified: true, distanceKm: 112, stackCommitteeVerified: true, committeeMembers: 'श्री आर. के. शर्मा (QA), श्री एम. पटेल (प्रभारी)', stackNo: 'STK-NRM-08/2025-26 (FAQ)', transporter: 'महाकाल रोडलाइन्स', status: 'प्रगति पर', rmCsmsApproved: false, rmQualityApproved: true },
@@ -2712,16 +2710,13 @@ class DatabaseManager {
         { id: 'mo-3', orderNo: 'HQ/MOV/2026-27/1164', issueDate: '2026-12-09', dueDate: '2026-12-25', fromDistrict: 'सीहोर (अन्य संभाग)', toDistrict: 'बैतूल', commodity: 'गेहूँ', orderedQty: 500, dispatchedQty: 500, receivedQty: 310, csmsDispatchEntered: true, csmsReceiptEntered: false, minDistanceVerified: true, distanceKm: 195, stackCommitteeVerified: true, committeeMembers: 'सीहोर स्टेक चयन समिति', stackNo: 'STK-SHR-22/2025-26 (FAQ)', transporter: 'नर्मदा फ्रेट कैरियर्स', status: 'प्रगति पर', rmCsmsApproved: false, rmQualityApproved: true }
       ],
       intraDistrictTransfers: [
-        { id: 'id-1', district: 'बैतूल', fromCenter: 'प्रदायकेन्द्र मुलताई', toCenter: 'प्रदायकेन्द्र भैंसदेही', commodity: 'गेहूँ', qty: 320, cropYear: 'RMS 2025-26 (FIFO प्रथम)', annadoot13mCovered: true, fifoVerified: true, rmApproval: 'RM अनुमोदन लंबित', approvalOrderNo: '', rmRemark: '' },
-        { id: 'id-2', district: 'नर्मदापुरम', fromCenter: 'प्रदायकेन्द्र पिपरिया', toCenter: 'प्रदायकेन्द्र इटारसी', commodity: 'चावल', qty: 240, cropYear: 'KMS 2025-26 (FIFO प्रथम)', annadoot13mCovered: true, fifoVerified: true, rmApproval: 'RM स्वीकृत', approvalOrderNo: 'RM/NRM/FIFO/2026/88', rmRemark: 'स्वीकृत' }
+        { id: 'id-1', district: 'बैतूल', fromCenter: 'प्रदायकेन्द्र मुलताई', toCenter: 'प्रदायकेन्द्र भैंसदेही', commodity: 'गेहूँ', qty: 320, cropYear: 'RMS 2025-26 (FIFO प्रथम)', annadoot13mCovered: true, fifoVerified: true, rmApproval: 'RM अनुमोदन लंबित', approvalOrderNo: '', rmRemark: '' }
       ],
       monthlyReview: {
         meetingDate: '2026-12-28',
         venue: 'क्षेत्रीय कार्यालय सभागार, नर्मदापुरम (एवं VC)',
         dmSubmissions: {
-          'बैतूल': { dispatched: 210, received: 730, inTransit: 250, note: 'दिसम्बर माह के CSMS मिलान आंकड़े सत्यापित।', submitted: false, rmApproved: false, rmRemark: '' },
-          'नर्मदापुरम': { dispatched: 480, received: 390, inTransit: 60, note: 'पुष्टि प्रेषित।', submitted: true, rmApproved: true, rmRemark: 'सत्यापित' },
-          'हरदा': { dispatched: 0, received: 180, inTransit: 30, note: 'प्रतीक्षित', submitted: false, rmApproved: false, rmRemark: '' }
+          'बैतूल': { dispatched: 210, received: 730, inTransit: 250, note: 'दिसम्बर माह के CSMS मिलान आंकड़े सत्यापित।', submitted: false, rmApproved: false, rmRemark: '' }
         },
         minutesText: 'संभागान्तर्गत जिलों में 3 माह अग्रिम उपलब्धता, CSMS प्रविष्टि शत-प्रतिशत पूर्ण करने एवं विलंबित परिवहनकर्ताओं पर अनुबंध अनुसार शास्ति अधिरोपित करने के निर्देश दिए गए।',
         sentToHQ: false,
@@ -2731,8 +2726,7 @@ class DatabaseManager {
         { id: 'ext-1', district: 'बैतूल', orderNo: 'HQ/MOV/2026-27/1158', originalDueDate: '2026-12-18', requestedDate: '2026-12-28', reason: 'रेक लोडिंग एवं मार्ग अवरोध के कारण 240 MT चावल प्रेषण हेतु 10 दिवस अतिरिक्त अवधि की आवश्यकता।', rmOpinion: '', status: 'RM अनुमोदन लंबित' }
       ],
       transporterActions: [
-        { id: 'tr-1', district: 'बैतूल', orderNo: 'HQ/MOV/2026-27/1158', transporter: 'सतपुड़ा ट्रांसपोर्ट कंपनी', delayDays: 6, dmActionStatus: 'कारण बताओ नोटिस जारी', dmPenaltyAmount: 25000, dmNote: 'पत्र क्र. 812 दिनांक 08/12/2026 द्वारा नोटिस एवं ₹25,000 शास्ति प्रस्तावित।', rmReviewStatus: 'RM अनुमोदन लंबित', rmDirectAction: '' },
-        { id: 'tr-2', district: 'हरदा', orderNo: 'HQ/MOV/2026-27/1120', transporter: 'विंध्याचल लॉजिस्टिक्स', delayDays: 9, dmActionStatus: 'कार्यवाही नहीं की गई', dmPenaltyAmount: 0, dmNote: 'DM स्तर से अभी तक कोई कार्यवाही दर्ज नहीं।', rmReviewStatus: 'RM हस्तक्षेप आवश्यक', rmDirectAction: '' }
+        { id: 'tr-1', district: 'बैतूल', orderNo: 'HQ/MOV/2026-27/1158', transporter: 'सतपुड़ा ट्रांसपोर्ट कंपनी', delayDays: 6, dmActionStatus: 'कारण बताओ नोटिस जारी', dmPenaltyAmount: 25000, dmNote: 'पत्र क्र. 812 दिनांक 08/12/2026 द्वारा नोटिस एवं ₹25,000 शास्ति प्रस्तावित।', rmReviewStatus: 'RM अनुमोदन लंबित', rmDirectAction: '' }
       ]
     };
 

@@ -921,6 +921,15 @@ Tracks what has been tested and confirmed working.
 
 ## 20. CHANGE LOG (DATEWISE)
 
+### 2026-12-10 | Improvement: Restricted SOP 20932 District Selector & Seed Data to Betul Only (Removed Narmadapuram & Harda)
+
+Files: `public/sop20932.js`, `public/supervision.html`, `server/database/db.js`, `tests/test-pds-sop-20932.js`, `database/pds-seed.db`, `PROJECT_DOCS.md`
+Type: Improvement / UI & Seed Scope Refinement
+
+- WHAT WAS CHANGED:
+  - Removed `नर्मदापुरम` and `हरदा` `<option>` entries from `#sop-select-district` in `public/sop20932.js` (showing only `जिला: बैतूल (DM बैतूल)`), added `normalizeBetulOnlyState()` on load/sync, and updated `monthlyReview.dmSubmissions` + print copy recipient to Betul only.
+  - Removed extra Narmadapuram/Harda sample rows (`ic-11`, `ic-12`, `id-2`, `tr-2`, and `dmSubmissions` entries) from `getInitialSop20932SeedData` in `server/database/db.js`, reset the default cycle cleanly, updated `tests/test-pds-sop-20932.js`, bumped `?v=20261210_btl` in `public/supervision.html`, and re-synced `database/pds-seed.db`.
+
 ### 2026-12-10 | Feature: Automatic Localhost-to-Render Report Create, PDF & Delete Synchronization
 
 Files: `scripts/sync-seed-db.js`, `server/services/reportAutoPublisher.js`, `server.js`, `scripts/predeploy-check.js`, `tests/test-report-cloud-sync.js`, `package.json`, `.github/workflows/ci-deploy.yml`, `PROJECT_DOCS.md`

@@ -1,7 +1,7 @@
 {
-  "publishedAt": "2026-12-09T18:51:07.677Z",
+  "publishedAt": "2026-12-10T05:56:17.791Z",
   "reason": "server_startup",
-  "durationMs": 520,
+  "durationMs": 135,
   "database": {
     "healthy": true,
     "totalReports": 90,
@@ -94,7 +94,7 @@
     {
       "cycle": "दिसम्बर 2026 (आवंटन: जन–मार्च 2027)",
       "selected_district": "बैतूल",
-      "updated_at": "2026-12-09 18:06:48"
+      "updated_at": "2026-12-10 05:55:10"
     }
   ]
 }
