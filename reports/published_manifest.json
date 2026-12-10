@@ -1,10 +1,10 @@
 {
-  "publishedAt": "2026-12-10T06:30:18.995Z",
+  "publishedAt": "2026-12-10T06:34:01.259Z",
   "reason": "cloud_sync_report_saved",
-  "durationMs": 48,
+  "durationMs": 155,
   "database": {
     "healthy": true,
-    "totalReports": 91,
+    "totalReports": 92,
     "supervisionTasks": 14,
     "sop20932Cycles": 1,
     "sop20932Approvals": {
@@ -12,7 +12,7 @@
       "approved": 0
     }
   },
-  "reportsArtifactsCount": 460,
+  "reportsArtifactsCount": 461,
   "latestByScheme": {
     "nfsa": {
       "id": 659,
@@ -45,19 +45,19 @@
       "generatedAt": "2026-11-24T14:24:27.640Z"
     },
     "mdm": {
-      "id": 619,
+      "id": 660,
       "month": 11,
       "year": 2026,
       "fromDate": null,
       "toDate": null,
-      "filename": "MDM_Report_November_2026_6a945f6a.xlsx",
-      "excelExists": false,
+      "filename": "MDM_Report_November_2026_05a4934f.xlsx",
+      "excelExists": true,
       "pdfExists": false,
       "totalAllotted": 4097.75,
-      "totalDispatched": 0,
-      "totalReceived": 0,
-      "dispatchPercentage": 0,
-      "generatedAt": "2026-11-02T05:28:29.019Z"
+      "totalDispatched": 3802.32,
+      "totalReceived": 3641.83,
+      "dispatchPercentage": 92.79,
+      "generatedAt": "2026-12-10T06:33:52.903Z"
     },
     "icds": {
       "id": 622,
