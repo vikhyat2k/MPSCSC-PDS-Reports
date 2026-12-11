@@ -1,7 +1,7 @@
 {
-  "publishedAt": "2026-12-11T17:39:21.441Z",
-  "reason": "pdf_generated_nfsa_662",
-  "durationMs": 63,
+  "publishedAt": "2026-12-11T17:39:50.447Z",
+  "reason": "cloud_sync_queued_pdf_generated_nfsa_662",
+  "durationMs": 58,
   "database": {
     "healthy": true,
     "totalReports": 94,
