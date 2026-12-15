@@ -1,10 +1,10 @@
 {
-  "publishedAt": "2026-12-15T02:34:30.835Z",
+  "publishedAt": "2026-12-15T02:36:56.451Z",
   "reason": "cloud_sync_report_saved",
-  "durationMs": 74,
+  "durationMs": 47,
   "database": {
     "healthy": true,
-    "totalReports": 54,
+    "totalReports": 55,
     "supervisionTasks": 14,
     "sop20932Cycles": 1,
     "sop20932Approvals": {
@@ -12,7 +12,7 @@
       "approved": 0
     }
   },
-  "reportsArtifactsCount": 453,
+  "reportsArtifactsCount": 454,
   "latestByScheme": {
     "nfsa": {
       "id": 667,
@@ -75,19 +75,19 @@
       "generatedAt": "2026-12-15T02:34:22.644Z"
     },
     "welfare": {
-      "id": 650,
-      "month": 11,
+      "id": 669,
+      "month": 10,
       "year": 2026,
       "fromDate": null,
       "toDate": null,
-      "filename": "Welfare_Report_November_2026_f9fb9da0.xlsx",
-      "excelExists": false,
+      "filename": "Welfare_Report_October_2026_7ce5d61b.xlsx",
+      "excelExists": true,
       "pdfExists": false,
-      "totalAllotted": 1751.25,
-      "totalDispatched": 1595.7,
-      "totalReceived": 1140,
-      "dispatchPercentage": 91.12,
-      "generatedAt": "2026-11-21T04:14:53.702Z"
+      "totalAllotted": 732.69,
+      "totalDispatched": 664.74,
+      "totalReceived": 642.54,
+      "dispatchPercentage": 90.73,
+      "generatedAt": "2026-12-15T02:36:48.279Z"
     }
   },
   "sop20932ActiveCycles": [
