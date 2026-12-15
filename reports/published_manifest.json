@@ -1,10 +1,10 @@
 {
-  "publishedAt": "2026-12-15T02:31:09.189Z",
+  "publishedAt": "2026-12-15T02:34:30.835Z",
   "reason": "cloud_sync_report_saved",
-  "durationMs": 176,
+  "durationMs": 74,
   "database": {
     "healthy": true,
-    "totalReports": 53,
+    "totalReports": 54,
     "supervisionTasks": 14,
     "sop20932Cycles": 1,
     "sop20932Approvals": {
@@ -12,7 +12,7 @@
       "approved": 0
     }
   },
-  "reportsArtifactsCount": 452,
+  "reportsArtifactsCount": 453,
   "latestByScheme": {
     "nfsa": {
       "id": 667,
@@ -60,19 +60,19 @@
       "generatedAt": "2026-12-10T06:33:52.903Z"
     },
     "icds": {
-      "id": 622,
+      "id": 668,
       "month": 11,
       "year": 2026,
       "fromDate": null,
       "toDate": null,
-      "filename": "ICDS_Report_November_2026_8ede445b.xlsx",
-      "excelExists": false,
+      "filename": "ICDS_Report_November_2026_83ebddb8.xlsx",
+      "excelExists": true,
       "pdfExists": false,
-      "totalAllotted": 2771.35,
-      "totalDispatched": 566.98,
-      "totalReceived": 681.92,
-      "dispatchPercentage": 20.46,
-      "generatedAt": "2026-11-02T05:31:30.826Z"
+      "totalAllotted": 2374.44,
+      "totalDispatched": 2367,
+      "totalReceived": 2336.46,
+      "dispatchPercentage": 99.69,
+      "generatedAt": "2026-12-15T02:34:22.644Z"
     },
     "welfare": {
       "id": 650,
